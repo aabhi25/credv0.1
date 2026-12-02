@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseReasons } from "@/lib/eligibility";
 import { formatDateTime, formatInr } from "@/lib/format";
+import { RETENTION_DAYS } from "@/lib/retention";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
   const page = Math.max(1, Number(sp.page) || 1);
   const where = applicantWhere(organizationId, sp);
 
-  const [programs, total, checks, eligibleCount] = await Promise.all([
+  const [org, programs, total, checks, eligibleCount] = await Promise.all([
+    db.organization.findUnique({ where: { id: organizationId }, select: { autoDeleteApplicants: true } }),
     db.program.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.eligibilityCheck.count({ where }),
     db.eligibilityCheck.findMany({
@@ -80,6 +82,7 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
         </div>
         <p className="text-sm text-slate-500">
           {total} check(s) · <span className="text-emerald-700">{eligibleCount} eligible</span>
+          {org?.autoDeleteApplicants && <> · Details are deleted automatically within {RETENTION_DAYS} days of each check</>}
         </p>
       </div>
 

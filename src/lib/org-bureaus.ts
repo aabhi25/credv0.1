@@ -42,11 +42,18 @@ export async function hasUsableCredentials(organizationId: string, bureau: Burea
   return Boolean(row && credentialsComplete(bureau, row.encrypted));
 }
 
-/** Integration status of every bureau for one organization (depends on its saved credentials). */
+/** Integration status of every bureau for one organization (its saved credentials and its own off switch). */
 export async function orgBureauStatuses(organizationId: string): Promise<Record<BureauCode, BureauStatus>> {
-  const rows = await db.bureauCredential.findMany({ where: { organizationId }, select: { bureau: true, encrypted: true } });
+  const [rows, off] = await Promise.all([
+    db.bureauCredential.findMany({ where: { organizationId }, select: { bureau: true, encrypted: true } }),
+    db.bureauSetting.findMany({ where: { organizationId, switchedOff: true }, select: { bureau: true } }),
+  ]);
   const usable = new Set(rows.filter((r) => credentialsComplete(r.bureau, r.encrypted)).map((r) => r.bureau));
-  return Object.fromEntries(BUREAUS.map((b) => [b, bureauStatus(b, usable.has(b))])) as Record<BureauCode, BureauStatus>;
+  const switchedOff = new Set(off.map((r) => r.bureau));
+  return Object.fromEntries(BUREAUS.map((b) => [b, bureauStatus(b, usable.has(b), switchedOff.has(b))])) as Record<
+    BureauCode,
+    BureauStatus
+  >;
 }
 
 /** Decrypted credentials for one organization and bureau, or null. Server-only; never send to the browser. */

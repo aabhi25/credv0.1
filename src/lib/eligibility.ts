@@ -21,9 +21,10 @@ export async function programAvailability(program: Program): Promise<Availabilit
   });
   if (!setting?.enabled) return { ok: false, reason: `${label} is not enabled for your organization` };
   const hasCredentials = await hasUsableCredentials(program.organizationId, bureau);
-  const status = bureauStatus(bureau, hasCredentials);
+  const status = bureauStatus(bureau, hasCredentials, setting.switchedOff);
   if (status === "NOT_INTEGRATED") return { ok: false, reason: `${label} is not integrated yet` };
   if (status === "NEEDS_CREDENTIALS") return { ok: false, reason: `${label} API credentials are not configured` };
+  if (status === "OFF") return { ok: false, reason: `${label} is switched off on your dashboard` };
   return { ok: true };
 }
 

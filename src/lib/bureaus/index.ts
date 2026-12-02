@@ -15,9 +15,10 @@ export function isIntegrated(code: BureauCode) {
   return Boolean(INTEGRATIONS[code]);
 }
 
-export function bureauStatus(code: BureauCode, hasCredentials: boolean): BureauStatus {
+export function bureauStatus(code: BureauCode, hasCredentials: boolean, switchedOff = false): BureauStatus {
   if (!isIntegrated(code)) return "NOT_INTEGRATED";
-  return hasCredentials ? "READY" : "NEEDS_CREDENTIALS";
+  if (!hasCredentials) return "NEEDS_CREDENTIALS";
+  return switchedOff ? "OFF" : "READY";
 }
 
 export function getBureauAdapter(code: BureauCode, creds: StoredCredentials | null): BureauAdapter {

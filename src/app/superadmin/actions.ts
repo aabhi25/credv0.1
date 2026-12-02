@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { credentialsComplete, loadBureauCredentials } from "@/lib/org-bureaus";
 import { addDefaultPrograms } from "@/lib/org-programs";
 import { hashPassword } from "@/lib/password";
+import { deleteExpiredApplicants, RETENTION_DAYS } from "@/lib/retention";
 import { decryptJson, encryptJson } from "@/lib/secrets";
 import { applicantSchema, parseDob } from "@/lib/validation";
 
@@ -85,6 +86,34 @@ export async function setOrganizationActive(orgId: string, active: boolean) {
   await requireSuperadmin();
   await db.organization.update({ where: { id: orgId }, data: { active } });
   revalidatePath("/superadmin", "layout");
+}
+
+export type OrganizationFeature = "autoDeleteApplicants" | "adminBureauSwitch";
+
+/**
+ * Turns a per-organization feature on or off. Turning auto-delete on deletes the details that are
+ * already past the limit straight away. Taking the bureau switch away switches its bureaus back on.
+ */
+export async function setOrganizationFeature(orgId: string, feature: OrganizationFeature, on: boolean): Promise<FormState> {
+  await requireSuperadmin();
+  if (feature !== "autoDeleteApplicants" && feature !== "adminBureauSwitch") return { errors: { form: "Unknown feature" } };
+  const { count } = await db.organization.updateMany({ where: { id: orgId }, data: { [feature]: on } });
+  if (!count) return { errors: { form: "Organization not found" } };
+
+  let ok = on ? "Turned on" : "Turned off";
+  if (feature === "autoDeleteApplicants" && on) {
+    const deleted = await deleteExpiredApplicants(new Date(), orgId);
+    if (deleted) ok += `. Deleted ${deleted} applicant record${deleted === 1 ? "" : "s"} older than ${RETENTION_DAYS} days.`;
+  }
+  if (feature === "adminBureauSwitch" && !on) {
+    await db.bureauSetting.updateMany({
+      where: { organizationId: orgId, switchedOff: true },
+      data: { switchedOff: false, switchedAt: new Date(), switchedBy: "Platform team" },
+    });
+  }
+  revalidatePath("/superadmin", "layout");
+  revalidatePath("/admin", "layout");
+  return { ok };
 }
 
 /** Creates an admin for an organization, or a superadmin when orgId is null. */

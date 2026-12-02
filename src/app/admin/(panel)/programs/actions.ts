@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, withSecureDelete } from "@/lib/db";
 import { programAvailability, runEligibilityCheck } from "@/lib/eligibility";
 import { enabledBureaus } from "@/lib/org-bureaus";
 import { applicantSchemaFor, programSchema } from "@/lib/validation";
@@ -49,7 +49,8 @@ export async function saveProgram(
 
 export async function deleteProgram(id: string) {
   const { organizationId } = await requireAdmin();
-  await db.program.deleteMany({ where: { id, organizationId } });
+  // Its applicants are deleted with it.
+  await withSecureDelete((tx) => tx.program.deleteMany({ where: { id, organizationId } }));
   revalidatePath("/admin", "layout");
   redirect("/admin/programs");
 }

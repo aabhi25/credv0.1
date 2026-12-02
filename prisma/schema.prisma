@@ -12,6 +12,9 @@ model Organization {
   id        String          @id @default(cuid())
   name      String
   active    Boolean         @default(true)
+  // Features a superadmin turns on per organization.
+  autoDeleteApplicants Boolean @default(false) // applicant details are deleted within 7 days of their check
+  adminBureauSwitch    Boolean @default(false) // its admins can switch bureaus on and off from their dashboard
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   users     AdminUser[]
@@ -42,6 +45,10 @@ model BureauSetting {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   bureau         String // EQUIFAX | CIBIL | CRIF | EXPERIAN
   enabled        Boolean      @default(false) // set by superadmin
+  // The organization's own off switch (when adminBureauSwitch is on): no enquiries are made while off.
+  switchedOff    Boolean      @default(false)
+  switchedAt     DateTime?
+  switchedBy     String? // email of whoever last flipped the switch
   updatedAt      DateTime     @updatedAt
 
   @@unique([organizationId, bureau])

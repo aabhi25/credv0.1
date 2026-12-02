@@ -14,7 +14,7 @@ export default async function BureausPage() {
     orgBureauStatuses(organizationId),
     db.program.groupBy({ by: ["bureau"], where: { organizationId }, _count: true }),
   ]);
-  const anyReady = bureaus.some((b) => statuses[b] === "READY");
+  const anyReady = bureaus.some((b) => statuses[b] === "READY" || statuses[b] === "OFF");
 
   return (
     <div className="space-y-6">
@@ -50,7 +50,7 @@ export default async function BureausPage() {
             {bureaus.map((code) => {
               const status = statuses[code];
               const integrated = status !== "NOT_INTEGRATED";
-              const hasCredentials = status === "READY";
+              const hasCredentials = status === "READY" || status === "OFF";
               const programs = usage.find((u) => u.bureau === code)?._count ?? 0;
               return (
                 <Card key={code} className="p-5">
@@ -79,7 +79,9 @@ export default async function BureausPage() {
                     <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
                       {status === "NOT_INTEGRATED"
                         ? "Checks can't use this bureau until the platform team finishes the integration."
-                        : "The integration is built; the platform team needs to add the API credentials."}
+                        : status === "OFF"
+                          ? "Switched off on your dashboard, so no checks run. Switch it back on there."
+                          : "The integration is built; the platform team needs to add the API credentials."}
                     </p>
                   )}
                 </Card>

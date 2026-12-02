@@ -92,13 +92,15 @@ export class BureauError extends Error {
 /**
  * NOT_INTEGRATED: no adapter has been built for this bureau yet.
  * NEEDS_CREDENTIALS: adapter exists but this organization hasn't been given API credentials.
+ * OFF: ready, but the organization has switched it off, so no enquiries are made.
  * READY: checks can call the bureau.
  */
-export type BureauStatus = "NOT_INTEGRATED" | "NEEDS_CREDENTIALS" | "READY";
+export type BureauStatus = "NOT_INTEGRATED" | "NEEDS_CREDENTIALS" | "OFF" | "READY";
 
 export const BUREAU_STATUS_LABELS: Record<BureauStatus, string> = {
   NOT_INTEGRATED: "Not integrated",
   NEEDS_CREDENTIALS: "Credentials missing",
+  OFF: "Switched off",
   READY: "Live",
 };
 

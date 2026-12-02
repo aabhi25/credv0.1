@@ -109,6 +109,33 @@ export function Pill({ children }: { children: ReactNode }) {
   );
 }
 
+/** An on/off switch. */
+export function Switch({
+  on,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-navy-900" : "bg-slate-300"}`}
+    >
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
+    </button>
+  );
+}
+
 /** Filter chips like "All / Eligible / Not eligible". */
 export function Chip({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
   return (
@@ -126,16 +153,19 @@ export function Chip({ href, active, children }: { href: string; active: boolean
 const BUREAU_STATUS_STYLES: Record<BureauStatus, string> = {
   NOT_INTEGRATED: "bg-amber-50 text-amber-800 ring-amber-600/20",
   NEEDS_CREDENTIALS: "bg-amber-50 text-amber-800 ring-amber-600/20",
+  OFF: "bg-slate-100 text-slate-600 ring-slate-500/20",
   READY: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
 };
 
-/** Integration state of a credit bureau: "Not integrated", "Credentials missing" or "Live". */
+/** Integration state of a credit bureau: "Not integrated", "Credentials missing", "Switched off" or "Live". */
 export function BureauStatusBadge({ status }: { status: BureauStatus }) {
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${BUREAU_STATUS_STYLES[status]}`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${status === "READY" ? "bg-emerald-500" : "bg-amber-500"}`} />
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${status === "READY" ? "bg-emerald-500" : status === "OFF" ? "bg-slate-400" : "bg-amber-500"}`}
+      />
       {BUREAU_STATUS_LABELS[status]}
     </span>
   );

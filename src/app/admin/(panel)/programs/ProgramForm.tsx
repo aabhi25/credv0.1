@@ -3,7 +3,7 @@
 import { useActionState, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import type { Program } from "@prisma/client";
 import { AlertTriangle, Check, CircleCheck, Link2, Loader2 } from "lucide-react";
-import { BureauStatusBadge, Button, inputClass } from "@/components/ui";
+import { BureauStatusBadge, Button, inputClass, Switch } from "@/components/ui";
 import { formatInr } from "@/lib/format";
 import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
 import { DEFAULT_POLICY, slugify } from "@/lib/default-programs";
@@ -801,17 +801,3 @@ function SummaryItem({ children }: { children: ReactNode }) {
   );
 }
 
-function Switch({ on, onChange, label }: { on: boolean; onChange: (on: boolean) => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={() => onChange(!on)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? "bg-navy-900" : "bg-slate-300"}`}
-    >
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-    </button>
-  );
-}

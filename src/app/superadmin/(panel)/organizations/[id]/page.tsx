@@ -9,9 +9,18 @@ import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { credentialsComplete, orgBureauStatuses, savedCredentialKeys } from "@/lib/org-bureaus";
 import { missingDefaultPrograms } from "@/lib/org-programs";
+import { countExpiredApplicants, RETENTION_DAYS } from "@/lib/retention";
 import { getBaseUrl } from "@/lib/url";
 import { viewOrganization } from "../../../view-as";
-import { AddDefaultProgramsButton, AddUserButton, OrganizationBureaus, OrganizationStatusButton, RenameOrganizationButton, UserRow } from "../../forms";
+import {
+  AddDefaultProgramsButton,
+  AddUserButton,
+  OrganizationBureaus,
+  OrganizationFeatures,
+  OrganizationStatusButton,
+  RenameOrganizationButton,
+  UserRow,
+} from "../../forms";
 
 export const dynamic = "force-dynamic";
 
@@ -33,10 +42,11 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
     getBaseUrl(),
   ]);
   if (!org) notFound();
-  const [statuses, eligible, missingDefaults] = await Promise.all([
+  const [statuses, eligible, missingDefaults, expiredApplicants] = await Promise.all([
     orgBureauStatuses(org.id),
     db.eligibilityCheck.count({ where: { program: { organizationId: org.id }, status: "APPROVED" } }),
     missingDefaultPrograms(org.id),
+    countExpiredApplicants(org.id),
   ]);
   const totalChecks = org.programs.reduce((sum, p) => sum + p._count.checks, 0);
   const bureaus = BUREAUS.map((code) => ({
@@ -173,6 +183,19 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
           subtitle="Choose which bureaus this organization can see and use, and add its API credentials"
         />
         <OrganizationBureaus orgId={org.id} orgName={org.name} bureaus={bureaus} />
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader title="Features" subtitle={`Extra controls for ${org.name}`} />
+        <OrganizationFeatures
+          orgId={org.id}
+          orgName={org.name}
+          autoDeleteApplicants={org.autoDeleteApplicants}
+          adminBureauSwitch={org.adminBureauSwitch}
+          retentionDays={RETENTION_DAYS}
+          expiredApplicants={expiredApplicants}
+          switchedOff={org.bureaus.filter((b) => b.enabled && b.switchedOff).map((b) => BUREAU_LABELS[b.bureau as BureauCode] ?? b.bureau)}
+        />
       </Card>
     </div>
   );

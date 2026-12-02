@@ -4,10 +4,12 @@ import { ApprovalStream } from "@/components/ApprovalStream";
 import { StatCard } from "@/components/StatCard";
 import { BureauStatusBadge, Card, CardHeader, PageIntro, Pill } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
-import { type BureauCode } from "@/lib/bureaus";
+import { BUREAU_LABELS, BUREAUS, isIntegrated, type BureauCode } from "@/lib/bureaus";
 import { orgBureauStatuses } from "@/lib/org-bureaus";
 import { db } from "@/lib/db";
 import { formatInrCompact } from "@/lib/format";
+import { RETENTION_DAYS } from "@/lib/retention";
+import { BureauSwitches } from "./BureauSwitches";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +17,9 @@ export default async function Dashboard() {
   const { organizationId } = await requireAdmin();
   const scope = { program: { organizationId } };
 
-  const [totals, approved, programs, byProgram, recent] = await Promise.all([
+  const [org, settings, totals, approved, programs, byProgram, recent] = await Promise.all([
+    db.organization.findUnique({ where: { id: organizationId }, select: { autoDeleteApplicants: true, adminBureauSwitch: true } }),
+    db.bureauSetting.findMany({ where: { organizationId, enabled: true } }),
     db.eligibilityCheck.aggregate({ where: scope, _count: true, _avg: { latencyMs: true } }),
     db.eligibilityCheck.aggregate({ where: { ...scope, status: "APPROVED" }, _count: true, _sum: { approvedLimit: true } }),
     db.program.findMany({ where: { organizationId }, orderBy: { createdAt: "asc" } }),
@@ -24,7 +28,21 @@ export default async function Dashboard() {
   ]);
 
   const statuses = await orgBureauStatuses(organizationId);
-  const blocked = programs.filter((p) => p.active && statuses[p.bureau as BureauCode] !== "READY");
+  // Bureaus switched off here are shown on their switch, not as a problem.
+  const blocked = programs.filter((p) => p.active && !["READY", "OFF"].includes(statuses[p.bureau as BureauCode]));
+  const switches = org?.adminBureauSwitch
+    ? BUREAUS.filter((code) => isIntegrated(code))
+        .map((code) => ({ code, setting: settings.find((s) => s.bureau === code) }))
+        .filter(({ setting }) => setting)
+        .map(({ code, setting }) => ({
+          code,
+          label: BUREAU_LABELS[code],
+          on: !setting!.switchedOff,
+          programs: programs.filter((p) => p.active && p.bureau === code).length,
+          changedBy: setting!.switchedBy,
+          changedAt: setting!.switchedAt,
+        }))
+    : [];
   const total = totals._count;
   const conversion = total ? Math.round((approved._count / total) * 100) : 0;
   const countFor = (programId: string, status?: string) =>
@@ -35,6 +53,8 @@ export default async function Dashboard() {
   return (
     <div className="space-y-6">
       <PageIntro>Eligibility activity across all programs.</PageIntro>
+
+      {switches.length > 0 && <BureauSwitches bureaus={switches} />}
 
       {blocked.length > 0 && (
         <div className="flex gap-2.5 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
@@ -52,7 +72,12 @@ export default async function Dashboard() {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Total checks" value={String(total)} hint="Across all links and bulk uploads" icon={Activity} />
+        <StatCard
+          label="Total checks"
+          value={String(total)}
+          hint={org?.autoDeleteApplicants ? `Last ${RETENTION_DAYS} days; older details are deleted` : "Across all links and bulk uploads"}
+          icon={Activity}
+        />
         <StatCard label="Conversion rate" value={`${conversion}%`} hint={`${approved._count} eligible applicants`} icon={TrendingUp} />
         <StatCard
           label="Limit pre-approved"

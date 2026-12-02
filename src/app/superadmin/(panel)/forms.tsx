@@ -5,7 +5,7 @@ import { AlertTriangle, CircleCheck, CircleX, KeyRound, Loader2, Pencil, Plus, P
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Modal";
 import { PinStateFields } from "@/components/PinStateFields";
-import { ActiveBadge, BureauStatusBadge, Button, Field, inputClass } from "@/components/ui";
+import { ActiveBadge, BureauStatusBadge, Button, Field, inputClass, Switch } from "@/components/ui";
 import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
 import { BUREAU_ENVIRONMENTS, CREDENTIAL_FIELDS, DEFAULT_EQUIFAX_SCOPE, ENDPOINT_PLACEHOLDERS, type BureauCode, type BureauStatus, type CredentialField } from "@/lib/bureaus/types";
 import { formatDateTime, formatInr } from "@/lib/format";
@@ -19,11 +19,13 @@ import {
   saveBureauCredentials,
   setOrganizationActive,
   setOrganizationBureau,
+  setOrganizationFeature,
   setUserActive,
   testBureauConnection,
   updateUser,
   type BureauTestResult,
   type FormState,
+  type OrganizationFeature,
 } from "../actions";
 
 /** Submits without React's automatic form reset, so typed values survive validation errors. */
@@ -463,19 +465,12 @@ export function OrganizationBureaus({ orgId, orgName, bureaus }: { orgId: string
                 {b.enabled ? "Visible to this organization" : "Hidden from this organization"} · used by {b.programs} program(s)
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={b.enabled}
-              aria-label={`${b.enabled ? "Disable" : "Enable"} ${b.label} for ${orgName}`}
+            <Switch
+              on={b.enabled}
+              onChange={() => toggle(b)}
+              label={`${b.enabled ? "Disable" : "Enable"} ${b.label} for ${orgName}`}
               disabled={pendingCode === b.code}
-              onClick={() => toggle(b)}
-              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${b.enabled ? "bg-navy-900" : "bg-slate-300"}`}
-            >
-              <span
-                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${b.enabled ? "left-[22px]" : "left-0.5"}`}
-              />
-            </button>
+            />
           </div>
 
           {b.integrated && (
@@ -830,5 +825,97 @@ function BureauCredentialsForm({
         {pending ? "Saving…" : existing ? "Update credentials" : "Save credentials"}
       </Button>
     </form>
+  );
+}
+
+/** Features a superadmin turns on for one organization. */
+export function OrganizationFeatures({
+  orgId,
+  orgName,
+  autoDeleteApplicants,
+  adminBureauSwitch,
+  retentionDays,
+  expiredApplicants,
+  switchedOff,
+}: {
+  orgId: string;
+  orgName: string;
+  autoDeleteApplicants: boolean;
+  adminBureauSwitch: boolean;
+  retentionDays: number;
+  /** Applicant records that turning auto-delete on would delete straight away. */
+  expiredApplicants: number;
+  /** Bureaus this organization has switched off. */
+  switchedOff: string[];
+}) {
+  const [pending, setPending] = useState<OrganizationFeature | null>(null);
+  const [result, setResult] = useState<{ feature: OrganizationFeature; state: FormState } | null>(null);
+  const [, startTransition] = useTransition();
+  const confirm = useConfirm();
+
+  const features: { key: OrganizationFeature; on: boolean; title: string; description: string }[] = [
+    {
+      key: "autoDeleteApplicants",
+      on: autoDeleteApplicants,
+      title: `Delete applicant details after ${retentionDays} days`,
+      description: `Each applicant's details and result are deleted automatically within ${retentionDays} days of their check, from the app, the database and its backups.`,
+    },
+    {
+      key: "adminBureauSwitch",
+      on: adminBureauSwitch,
+      title: "Bureau on/off switch for admins",
+      description: "Its admins get a switch on their dashboard to stop and restart all credit bureau enquiries, e.g. Equifax.",
+    },
+  ];
+
+  const toggle = async (key: OrganizationFeature, on: boolean) => {
+    let ok = true;
+    if (key === "autoDeleteApplicants" && on) {
+      ok = await confirm({
+        title: `Delete ${orgName}'s applicant details after ${retentionDays} days?`,
+        message: `${
+          expiredApplicants
+            ? `${expiredApplicants} applicant record${expiredApplicants === 1 ? " is" : "s are"} already older than that and will be deleted now. `
+            : ""
+        }Deleted details can't be recovered, and its dashboard and exports will only cover the last ${retentionDays} days.`,
+        confirmLabel: "Turn on auto-delete",
+        tone: "danger",
+      });
+    } else if (key === "adminBureauSwitch" && !on && switchedOff.length) {
+      ok = await confirm({
+        title: "Take the bureau switch away?",
+        message: `${orgName} has switched off ${switchedOff.join(" and ")}. Taking the switch away switches it back on, so its eligibility checks run again.`,
+        confirmLabel: "Take away and switch on",
+      });
+    }
+    if (!ok) return;
+    setPending(key);
+    startTransition(async () => {
+      const state = await setOrganizationFeature(orgId, key, on);
+      setResult({ feature: key, state });
+      setPending(null);
+    });
+  };
+
+  return (
+    <ul className="divide-y divide-slate-100">
+      {features.map((f) => (
+        <li key={f.key} className="flex items-center justify-between gap-4 px-5 py-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-slate-900">{f.title}</span>
+              <ActiveBadge active={f.on} on="On" off="Off" />
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">{f.description}</p>
+            {result?.feature === f.key && (
+              <p className={`mt-1 text-xs ${result.state.errors ? "text-rose-600" : "text-emerald-700"}`}>
+                {result.state.errors?.form ?? result.state.ok}
+              </p>
+            )}
+          </div>
+          <Switch on={f.on} onChange={(on) => toggle(f.key, on)} label={`${f.title} for ${orgName}`} disabled={pending === f.key} />
+        </li>
+      ))}
+    </ul>
   );
 }
