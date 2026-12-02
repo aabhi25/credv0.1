@@ -8,9 +8,10 @@ import { BUREAU_LABELS, BUREAUS, isIntegrated, type BureauCode } from "@/lib/bur
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { credentialsComplete, orgBureauStatuses, savedCredentialKeys } from "@/lib/org-bureaus";
+import { missingDefaultPrograms } from "@/lib/org-programs";
 import { getBaseUrl } from "@/lib/url";
 import { viewOrganization } from "../../../view-as";
-import { AddUserButton, OrganizationBureaus, OrganizationStatusButton, RenameOrganizationButton, UserRow } from "../../forms";
+import { AddDefaultProgramsButton, AddUserButton, OrganizationBureaus, OrganizationStatusButton, RenameOrganizationButton, UserRow } from "../../forms";
 
 export const dynamic = "force-dynamic";
 
@@ -32,9 +33,10 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
     getBaseUrl(),
   ]);
   if (!org) notFound();
-  const [statuses, eligible] = await Promise.all([
+  const [statuses, eligible, missingDefaults] = await Promise.all([
     orgBureauStatuses(org.id),
     db.eligibilityCheck.count({ where: { program: { organizationId: org.id }, status: "APPROVED" } }),
+    missingDefaultPrograms(org.id),
   ]);
   const totalChecks = org.programs.reduce((sum, p) => sum + p._count.checks, 0);
   const bureaus = BUREAUS.map((code) => ({
@@ -130,7 +132,11 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
       </Card>
 
       <Card className="overflow-hidden">
-        <CardHeader title="Programs" subtitle="Created and managed by this organization's admins" />
+        <CardHeader
+          title="Programs"
+          subtitle="Managed by this organization's admins. New organizations start with the default programs."
+          action={missingDefaults.length > 0 && <AddDefaultProgramsButton orgId={org.id} missing={missingDefaults.map((p) => p.name)} />}
+        />
         {org.programs.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-slate-500">No programs yet.</p>
         ) : (

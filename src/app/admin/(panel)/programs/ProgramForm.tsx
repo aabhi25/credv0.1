@@ -6,6 +6,7 @@ import { AlertTriangle, Check, CircleCheck, Link2, Loader2 } from "lucide-react"
 import { BureauStatusBadge, Button, inputClass } from "@/components/ui";
 import { formatInr } from "@/lib/format";
 import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
+import { DEFAULT_POLICY, slugify } from "@/lib/default-programs";
 import { BUREAU_LABELS, BUREAUS, type BureauCode, type BureauStatus } from "@/lib/bureaus/types";
 import { saveProgram, type ProgramFormState } from "./actions";
 
@@ -35,29 +36,15 @@ type Values = {
   active: boolean;
 };
 
+// New programs start from the default policy (Caprion's sheet). Each rule can be changed or turned off.
 const DEFAULTS: Values = {
+  ...DEFAULT_POLICY,
   name: "",
   slug: "",
   category: "",
   description: "",
-  bureau: "EQUIFAX",
-  inquiryPurpose: "06",
-  // New programs start from Caprion's policy sheet (score above 700, DPD 30/60/<90 days, no write-offs, fewer
-  // than 5 enquiries, gold loans ignored). Each one can be changed or turned off.
-  minScore: 701,
   maxDtiPct: 60,
   minIncome: 25000,
-  maxDpd6m: 30,
-  maxDpd12m: 60,
-  maxDpd24m: 89,
-  dpdMinAmount: 5000,
-  writeOffMonths: 24,
-  writeOffMinAmount: 2000,
-  maxEnquiries30d: 4,
-  ignoreGoldLoans: true,
-  maxDefaults: null,
-  minAge: 21,
-  maxAge: 60,
   approvedLimit: 50000,
   active: true,
 };
@@ -93,10 +80,6 @@ const DPD_RULES = [
   { key: "maxDpd24m", label: "Last 24 months" },
 ] as const;
 const LIMIT_PRESETS = [25_000, 50_000, 1_00_000, 3_00_000, 5_00_000];
-
-function slugify(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
 
 function scoreBand(score: number) {
   return SCORE_BANDS.find((b) => score >= b.from && score <= b.to) ?? SCORE_BANDS[0];

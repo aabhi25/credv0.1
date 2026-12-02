@@ -10,6 +10,7 @@ import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
 import { BUREAU_ENVIRONMENTS, CREDENTIAL_FIELDS, DEFAULT_EQUIFAX_SCOPE, ENDPOINT_PLACEHOLDERS, type BureauCode, type BureauStatus, type CredentialField } from "@/lib/bureaus/types";
 import { formatDateTime, formatInr } from "@/lib/format";
 import {
+  addMissingDefaultPrograms,
   createOrganization,
   createUser,
   removeBureauCredentials,
@@ -22,6 +23,7 @@ import {
   testBureauConnection,
   updateUser,
   type BureauTestResult,
+  type FormState,
 } from "../actions";
 
 /** Submits without React's automatic form reset, so typed values survive validation errors. */
@@ -160,6 +162,25 @@ function ModalActions({ onCancel, pending, label }: { onCancel: () => void; pend
       <Button type="submit" disabled={pending}>
         {pending ? "Saving…" : label}
       </Button>
+    </div>
+  );
+}
+
+/** Adds the default programs an organization doesn't have yet. */
+export function AddDefaultProgramsButton({ orgId, missing }: { orgId: string; missing: string[] }) {
+  const [pending, startTransition] = useTransition();
+  const [result, setResult] = useState<FormState | null>(null);
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Button
+        variant="secondary"
+        disabled={pending}
+        title={`Adds: ${missing.join(", ")}`}
+        onClick={() => startTransition(async () => setResult(await addMissingDefaultPrograms(orgId)))}
+      >
+        <Plus className="h-4 w-4" /> {pending ? "Adding…" : `Add default programs (${missing.length})`}
+      </Button>
+      {result && <span className={`text-xs ${result.errors ? "text-rose-600" : "text-emerald-700"}`}>{result.errors?.form ?? result.ok}</span>}
     </div>
   );
 }

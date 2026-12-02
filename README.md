@@ -5,7 +5,8 @@ Instant pre-approved credit checks with configurable rule engines and pluggable 
 - **Organizations and roles:** the platform hosts many organizations (e.g. NBFCs). A **superadmin** (`/superadmin`)
   creates organizations, manages their admin accounts (email or username, password, enable or disable), chooses
   which credit bureaus each organization can see and use, and can disable a whole organization. **Admins** only ever see their own organization's data.
-- **Programs (rule engines):** one per partner group, e.g. Education or Consumer Brands. Each has its own
+- **Programs (rule engines):** every new organization starts with four default programs (EdTech, Solar, Jewellery,
+  Home Improvement; `src/lib/default-programs.ts`), and a superadmin can add any that are missing. One per partner group, e.g. Education or Consumer Brands. Each has its own
   bureau, criteria (min score, late payments in the last 6/12/24 months, write-offs, recent enquiries, minimum income, FOIR, past defaults, age range, approved limit; each can be turned off) and shareable link
   `/check/<slug>`.
 - **Bureaus:** Equifax, TransUnion CIBIL, CRIF High Mark and Experian behind one adapter interface. Checks always

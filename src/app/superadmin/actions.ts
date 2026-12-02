@@ -9,6 +9,7 @@ import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
 import { BUREAUS, CREDENTIAL_FIELDS, INTEGRATED_BUREAUS, type BureauCode } from "@/lib/bureaus/types";
 import { db } from "@/lib/db";
 import { credentialsComplete, loadBureauCredentials } from "@/lib/org-bureaus";
+import { addDefaultPrograms } from "@/lib/org-programs";
 import { hashPassword } from "@/lib/password";
 import { decryptJson, encryptJson } from "@/lib/secrets";
 import { applicantSchema, parseDob } from "@/lib/validation";
@@ -54,6 +55,7 @@ export async function createOrganization(_prev: FormState, formData: FormData): 
       },
     },
   });
+  await addDefaultPrograms(org);
   revalidatePath("/superadmin");
   redirect(`/superadmin/organizations/${org.id}`);
 }
@@ -65,6 +67,17 @@ export async function renameOrganization(orgId: string, _prev: FormState, formDa
   await db.organization.update({ where: { id: orgId }, data: { name: parsed.data.orgName } });
   revalidatePath("/superadmin", "layout");
   return { ok: "Saved" };
+}
+
+/** Adds the default programs an organization is missing (e.g. one created before they existed). */
+export async function addMissingDefaultPrograms(orgId: string): Promise<FormState> {
+  await requireSuperadmin();
+  const org = await db.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
+  if (!org) return { errors: { form: "Organization not found" } };
+  const added = await addDefaultPrograms(org);
+  revalidatePath("/superadmin", "layout");
+  revalidatePath("/admin", "layout");
+  return added ? { ok: `Added ${added} program${added === 1 ? "" : "s"}` } : { ok: "It already has all the default programs" };
 }
 
 /** Disabling an organization signs out its admins and turns off all its public links. */
