@@ -75,7 +75,18 @@ export async function runEligibilityCheck(
       status = "DECLINED";
       reasons = [report.hit ? "No credit score available" : "No retail credit history at the bureau"];
     } else {
-      const result = evaluate(program, { score: report.score, dtiPct, defaults: report.defaults }, age);
+      const result = evaluate(
+        program,
+        {
+          score: report.score,
+          dtiPct,
+          defaults: report.defaults,
+          income: input.monthlyIncome ?? null,
+          tradelines: report.tradelines,
+          enquiries30d: report.enquiries30d,
+        },
+        age,
+      );
       status = result.approved ? "APPROVED" : "DECLINED";
       reasons = result.reasons;
       approvedLimit = result.approvedLimit;

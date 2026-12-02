@@ -6,6 +6,7 @@ import { BUREAU_LABELS, type BureauCode } from "@/lib/bureaus";
 import { db } from "@/lib/db";
 import { programAvailability } from "@/lib/eligibility";
 import { CheckForm } from "./CheckForm";
+import { needsIncome } from "@/lib/validation";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -43,7 +44,7 @@ export default async function CheckPage({ params }: Props) {
       <main className="mx-auto -mt-24 max-w-md px-4 pb-16">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xl shadow-navy-900/5 sm:p-8">
           {available ? (
-            <CheckForm slug={program.slug} bureauLabel={bureauLabel} askIncome={program.maxDtiPct !== null} />
+            <CheckForm slug={program.slug} bureauLabel={bureauLabel} askIncome={needsIncome(program)} />
           ) : (
             <div className="py-6 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">

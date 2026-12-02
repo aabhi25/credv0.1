@@ -17,9 +17,18 @@ type Values = {
   bureau: string;
   inquiryPurpose: string;
   minScore: number;
-  /** Null: DTI isn't checked. */
+  /** Null turns a rule off. */
   maxDtiPct: number | null;
-  maxDefaults: number;
+  minIncome: number | null;
+  maxDpd6m: number | null;
+  maxDpd12m: number | null;
+  maxDpd24m: number | null;
+  dpdMinAmount: number;
+  writeOffMonths: number | null;
+  writeOffMinAmount: number;
+  maxEnquiries30d: number | null;
+  ignoreGoldLoans: boolean;
+  maxDefaults: number | null;
   minAge: number;
   maxAge: number;
   approvedLimit: number;
@@ -33,9 +42,20 @@ const DEFAULTS: Values = {
   description: "",
   bureau: "EQUIFAX",
   inquiryPurpose: "06",
-  minScore: 650,
-  maxDtiPct: null,
-  maxDefaults: 0,
+  // New programs start from Caprion's policy sheet (score above 700, DPD 30/60/<90 days, no write-offs, fewer
+  // than 5 enquiries, gold loans ignored). Each one can be changed or turned off.
+  minScore: 701,
+  maxDtiPct: 60,
+  minIncome: 25000,
+  maxDpd6m: 30,
+  maxDpd12m: 60,
+  maxDpd24m: 89,
+  dpdMinAmount: 5000,
+  writeOffMonths: 24,
+  writeOffMinAmount: 2000,
+  maxEnquiries30d: 4,
+  ignoreGoldLoans: true,
+  maxDefaults: null,
   minAge: 21,
   maxAge: 60,
   approvedLimit: 50000,
@@ -57,7 +77,21 @@ const SCORE_PRESETS = [
   { label: "Strict", value: 700 },
   { label: "Prime", value: 750 },
 ];
-const DEFAULT_DTI = 40;
+const DEFAULT_DTI = 60;
+const DEFAULT_INCOME = 25000;
+// Late payment limits. Equifax reports bands (1–29, 30–59, 60–89, 90+ days) and a band counts at its top.
+const DPD_LIMITS: { value: number | null; label: string }[] = [
+  { value: null, label: "Not checked" },
+  { value: 0, label: "No late payment" },
+  { value: 30, label: "Up to 30 days" },
+  { value: 60, label: "Up to 60 days" },
+  { value: 89, label: "Under 90 days" },
+];
+const DPD_RULES = [
+  { key: "maxDpd6m", label: "Last 6 months" },
+  { key: "maxDpd12m", label: "Last 12 months" },
+  { key: "maxDpd24m", label: "Last 24 months" },
+] as const;
 const LIMIT_PRESETS = [25_000, 50_000, 1_00_000, 3_00_000, 5_00_000];
 
 function slugify(value: string) {
@@ -84,6 +118,15 @@ function toValues(p: Program | undefined, fallbackBureau: string): Values {
     inquiryPurpose: p.inquiryPurpose,
     minScore: p.minScore,
     maxDtiPct: p.maxDtiPct,
+    minIncome: p.minIncome,
+    maxDpd6m: p.maxDpd6m,
+    maxDpd12m: p.maxDpd12m,
+    maxDpd24m: p.maxDpd24m,
+    dpdMinAmount: p.dpdMinAmount,
+    writeOffMonths: p.writeOffMonths,
+    writeOffMinAmount: p.writeOffMinAmount,
+    maxEnquiries30d: p.maxEnquiries30d,
+    ignoreGoldLoans: p.ignoreGoldLoans,
     maxDefaults: p.maxDefaults,
     minAge: p.minAge,
     maxAge: p.maxAge,
@@ -143,7 +186,16 @@ export function ProgramForm({
       <input type="hidden" name="inquiryPurpose" value={v.inquiryPurpose} />
       <input type="hidden" name="minScore" value={v.minScore} />
       <input type="hidden" name="maxDtiPct" value={v.maxDtiPct ?? ""} />
-      <input type="hidden" name="maxDefaults" value={v.maxDefaults} />
+      <input type="hidden" name="minIncome" value={v.minIncome ?? ""} />
+      <input type="hidden" name="maxDpd6m" value={v.maxDpd6m ?? ""} />
+      <input type="hidden" name="maxDpd12m" value={v.maxDpd12m ?? ""} />
+      <input type="hidden" name="maxDpd24m" value={v.maxDpd24m ?? ""} />
+      <input type="hidden" name="dpdMinAmount" value={v.dpdMinAmount} />
+      <input type="hidden" name="writeOffMonths" value={v.writeOffMonths ?? ""} />
+      <input type="hidden" name="writeOffMinAmount" value={v.writeOffMinAmount} />
+      <input type="hidden" name="maxEnquiries30d" value={v.maxEnquiries30d ?? ""} />
+      {v.ignoreGoldLoans && <input type="hidden" name="ignoreGoldLoans" value="on" />}
+      <input type="hidden" name="maxDefaults" value={v.maxDefaults ?? ""} />
       <input type="hidden" name="minAge" value={v.minAge} />
       <input type="hidden" name="maxAge" value={v.maxAge} />
       <input type="hidden" name="approvedLimit" value={v.approvedLimit} />
@@ -290,57 +342,143 @@ export function ProgramForm({
           </Rule>
 
           <Rule
-            title="Maximum debt-to-income (DTI)"
+            title="Late payments"
+            hint="Most days past due allowed on any loan or card in each period."
+            error={e.maxDpd6m || e.maxDpd12m || e.maxDpd24m || e.dpdMinAmount}
+          >
+            <div className="space-y-2">
+              {DPD_RULES.map(({ key, label }) => (
+                <div key={key} className="flex items-center justify-between gap-3">
+                  <span className="whitespace-nowrap text-sm text-slate-700">{label}</span>
+                  <div className="w-48 shrink-0">
+                    <select
+                      value={v[key] ?? ""}
+                      onChange={(ev) => set(key, ev.target.value === "" ? null : Number(ev.target.value))}
+                      aria-label={`Late payments, ${label.toLowerCase()}`}
+                      className={`${inputClass} py-1.5`}
+                    >
+                      {DPD_LIMITS.map((o) => (
+                        <option key={o.label} value={o.value ?? ""}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-slate-200 pt-3 text-sm text-slate-700">
+              <span className="flex items-center gap-2">
+                Only loans of at least
+                <AmountBox value={v.dpdMinAmount} onChange={(n) => set("dpdMinAmount", n)} label="Smallest loan the late payment rules look at" />
+              </span>
+              <span className="flex items-center gap-2">
+                Ignore gold loans
+                <Switch on={v.ignoreGoldLoans} onChange={(on) => set("ignoreGoldLoans", on)} label="Ignore gold loans" />
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500">
+              Equifax reports late payments in bands (1–29, 30–59, 60–89, 90+ days), and each band counts at its top.
+              Ignoring gold loans also applies to write-offs; their EMIs still count in FOIR.
+            </p>
+          </Rule>
+
+          <Rule
+            title="Write-offs"
+            hint={v.writeOffMonths === null ? "Not checked." : "Decline anyone with a write-off above this amount in the period."}
+            error={e.writeOffMonths || e.writeOffMinAmount}
+            control={<Switch on={v.writeOffMonths !== null} onChange={(on) => set("writeOffMonths", on ? 24 : null)} label="Check write-offs" />}
+          >
+            {v.writeOffMonths !== null && (
+              <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+                None above
+                <AmountBox value={v.writeOffMinAmount} onChange={(n) => set("writeOffMinAmount", n)} label="Write-offs up to this amount are ignored" />
+                in the last
+                <NumberBox value={v.writeOffMonths} min={1} max={48} onChange={(n) => set("writeOffMonths", n)} label="Write-off period in months" />
+                months
+              </div>
+            )}
+          </Rule>
+
+          <Rule
+            title="Recent credit enquiries"
+            hint={v.maxEnquiries30d === null ? "Not checked." : "Most enquiries by lenders allowed in the last 30 days."}
+            error={e.maxEnquiries30d}
+            control={
+              <div className="flex items-center gap-3">
+                {v.maxEnquiries30d !== null && (
+                  <NumberBox value={v.maxEnquiries30d} min={0} max={99} onChange={(n) => set("maxEnquiries30d", n)} label="Most enquiries in the last 30 days" />
+                )}
+                <Switch on={v.maxEnquiries30d !== null} onChange={(on) => set("maxEnquiries30d", on ? 4 : null)} label="Check recent enquiries" />
+              </div>
+            }
+          >
+            {v.maxEnquiries30d !== null && (
+              <p className="text-xs text-slate-500">
+                {v.maxEnquiries30d === 0 ? "No enquiries allowed." : `Up to ${v.maxEnquiries30d}, so ${v.maxEnquiries30d + 1} or more are declined.`}
+              </p>
+            )}
+          </Rule>
+
+          <Rule
+            title="Minimum monthly income"
+            hint={v.minIncome === null ? "Not checked." : "As entered by the applicant, who's asked for it."}
+            error={e.minIncome}
+            control={
+              <div className="flex items-center gap-3">
+                {v.minIncome !== null && <AmountBox value={v.minIncome} onChange={(n) => set("minIncome", n)} label="Minimum monthly income" />}
+                <Switch on={v.minIncome !== null} onChange={(on) => set("minIncome", on ? DEFAULT_INCOME : null)} label="Check minimum income" />
+              </div>
+            }
+          >
+            {null}
+          </Rule>
+
+          <Rule
+            title="Maximum FOIR"
             hint={
               v.maxDtiPct === null
-                ? "Off. Applicants aren't asked for their income."
-                : "Existing monthly EMIs as a share of monthly income, which applicants are asked for."
+                ? "Not checked."
+                : "Existing monthly EMIs from the credit report as a share of monthly income, which applicants are asked for."
             }
             error={e.maxDtiPct}
             control={
               <div className="flex items-center gap-3">
                 {v.maxDtiPct !== null && (
-                  <NumberBox value={v.maxDtiPct} min={0} max={100} suffix="%" onChange={(n) => set("maxDtiPct", n)} label="Maximum DTI" />
+                  <NumberBox value={v.maxDtiPct} min={0} max={100} suffix="%" onChange={(n) => set("maxDtiPct", n)} label="Maximum FOIR" />
                 )}
-                <Switch on={v.maxDtiPct !== null} onChange={(on) => set("maxDtiPct", on ? DEFAULT_DTI : null)} label="Check debt-to-income" />
+                <Switch on={v.maxDtiPct !== null} onChange={(on) => set("maxDtiPct", on ? DEFAULT_DTI : null)} label="Check FOIR" />
               </div>
             }
           >
             {v.maxDtiPct !== null && (
-              <>
-                <div className="flex flex-wrap gap-1.5">
-                  {[30, 40, 50].map((p) => (
-                    <PresetChip key={p} active={v.maxDtiPct === p} onClick={() => set("maxDtiPct", p)}>
-                      {p}%
-                    </PresetChip>
-                  ))}
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={v.maxDtiPct}
-                  onChange={(ev) => set("maxDtiPct", Number(ev.target.value))}
-                  aria-label="Maximum DTI"
-                  className="mt-3 w-full"
-                />
-              </>
+              <div className="flex flex-wrap gap-1.5">
+                {[50, 60, 70].map((p) => (
+                  <PresetChip key={p} active={v.maxDtiPct === p} onClick={() => set("maxDtiPct", p)}>
+                    {p}%
+                  </PresetChip>
+                ))}
+              </div>
             )}
           </Rule>
 
-          <Rule title="Past defaults allowed" hint="0 means only applicants with a clean repayment record qualify." error={e.maxDefaults}>
+          <Rule
+            title="Serious defaults at any time"
+            hint="Accounts ever 90+ days late, settled, suit filed or written off in the credit report (up to 4 years)."
+            error={e.maxDefaults}
+          >
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-              {[0, 1, 2, 3, 4, 5].map((n) => (
+              {[null, 0, 1, 2, 3].map((n) => (
                 <button
-                  key={n}
+                  key={n ?? "off"}
                   type="button"
                   onClick={() => set("maxDefaults", n)}
                   aria-pressed={v.maxDefaults === n}
-                  className={`h-8 w-10 rounded-md text-sm font-medium tabular-nums transition-colors ${
+                  className={`h-8 rounded-md px-3 text-sm font-medium tabular-nums transition-colors ${
                     v.maxDefaults === n ? "bg-navy-900 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  {n === 0 ? "None" : n}
+                  {n === null ? "Not checked" : n === 0 ? "None" : `Up to ${n}`}
                 </button>
               ))}
             </div>
@@ -417,20 +555,45 @@ export function ProgramForm({
                   Credit score <b className="font-semibold text-slate-900">{v.minScore}+</b>{" "}
                   <span className={`text-xs ${band.text}`}>({band.label})</span>
                 </SummaryItem>
-                {v.maxDtiPct !== null && (
+                {DPD_RULES.some(({ key }) => v[key] !== null) && (
                   <SummaryItem>
-                    DTI up to <b className="font-semibold text-slate-900">{v.maxDtiPct}%</b>
+                    Late payments within{" "}
+                    {DPD_RULES.filter(({ key }) => v[key] !== null)
+                      .map(({ key, label }) => `${DPD_LIMITS.find((o) => o.value === v[key])?.label.toLowerCase() ?? `${v[key]} days`} (${label.replace("Last ", "")})`)
+                      .join(", ")}
                   </SummaryItem>
                 )}
-                <SummaryItem>
-                  {v.maxDefaults === 0 ? (
-                    <b className="font-semibold text-slate-900">No past defaults</b>
-                  ) : (
-                    <>
-                      Up to <b className="font-semibold text-slate-900">{v.maxDefaults}</b> past default(s)
-                    </>
-                  )}
-                </SummaryItem>
+                {v.writeOffMonths !== null && (
+                  <SummaryItem>
+                    No write-off above <b className="font-semibold text-slate-900">{formatInr(v.writeOffMinAmount)}</b> in {v.writeOffMonths} months
+                  </SummaryItem>
+                )}
+                {v.maxEnquiries30d !== null && (
+                  <SummaryItem>
+                    At most <b className="font-semibold text-slate-900">{v.maxEnquiries30d}</b> enquiries in 30 days
+                  </SummaryItem>
+                )}
+                {v.minIncome !== null && (
+                  <SummaryItem>
+                    Income <b className="font-semibold text-slate-900">{formatInr(v.minIncome)}+</b> a month
+                  </SummaryItem>
+                )}
+                {v.maxDtiPct !== null && (
+                  <SummaryItem>
+                    FOIR up to <b className="font-semibold text-slate-900">{v.maxDtiPct}%</b>
+                  </SummaryItem>
+                )}
+                {v.maxDefaults !== null && (
+                  <SummaryItem>
+                    {v.maxDefaults === 0 ? (
+                      <b className="font-semibold text-slate-900">No serious defaults</b>
+                    ) : (
+                      <>
+                        Up to <b className="font-semibold text-slate-900">{v.maxDefaults}</b> serious default(s)
+                      </>
+                    )}
+                  </SummaryItem>
+                )}
                 <SummaryItem>
                   Aged{" "}
                   <b className="font-semibold text-slate-900">
@@ -611,6 +774,22 @@ function NumberBox({
         className="w-14 rounded-lg bg-transparent px-2 py-1.5 text-center text-sm font-semibold tabular-nums text-slate-900 focus:outline-none"
       />
       {suffix && <span className="pr-2 text-sm text-slate-500">{suffix}</span>}
+    </span>
+  );
+}
+
+/** Rupee amount input that formats as it's typed. */
+function AmountBox({ value, label, onChange }: { value: number; label: string; onChange: (n: number) => void }) {
+  return (
+    <span className="inline-flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-navy-700 focus-within:ring-2 focus-within:ring-navy-100">
+      <span className="pl-2 text-sm text-slate-500">₹</span>
+      <input
+        inputMode="numeric"
+        aria-label={label}
+        value={value.toLocaleString("en-IN")}
+        onChange={(ev) => onChange(Number(ev.target.value.replace(/\D/g, "").slice(0, 9)) || 0)}
+        className="w-24 rounded-lg bg-transparent px-2 py-1.5 text-sm font-semibold tabular-nums text-slate-900 focus:outline-none"
+      />
     </span>
   );
 }

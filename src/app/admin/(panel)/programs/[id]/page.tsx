@@ -12,6 +12,7 @@ import { getBaseUrl } from "@/lib/url";
 import { ProgramForm } from "../ProgramForm";
 import { BulkUpload } from "./BulkUpload";
 import { DeleteProgram } from "./DeleteProgram";
+import { needsIncome } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
         <Card>
           <CardHeader title="Bulk check" subtitle="Upload a CSV of applicants" />
           <div className="p-4">
-            <BulkUpload programId={program.id} blockedReason={blockedReason} askIncome={program.maxDtiPct !== null} />
+            <BulkUpload programId={program.id} blockedReason={blockedReason} askIncome={needsIncome(program)} />
           </div>
         </Card>
       </div>

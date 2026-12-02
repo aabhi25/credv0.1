@@ -53,12 +53,12 @@ export default async function ProgramsPage() {
                 <dd className="font-semibold text-slate-900">{p.minScore}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Max DTI</dt>
+                <dt className="text-xs text-slate-500">Max FOIR</dt>
                 <dd className="font-semibold text-slate-900">{p.maxDtiPct === null ? "Not checked" : `${p.maxDtiPct}%`}</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Max defaults</dt>
-                <dd className="font-semibold text-slate-900">{p.maxDefaults}</dd>
+                <dd className="font-semibold text-slate-900">{p.maxDefaults ?? "Not checked"}</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Age</dt>

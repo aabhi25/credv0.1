@@ -28,7 +28,7 @@ export function ApprovalStream({ checks, showProgram = true }: { checks: Row[]; 
               </div>
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                 {c.score != null && <span>Score <b className="font-semibold text-slate-700">{c.score}</b></span>}
-                {c.dtiPct != null && <span>DTI <b className="font-semibold text-slate-700">{c.dtiPct}%</b></span>}
+                {c.dtiPct != null && <span>FOIR <b className="font-semibold text-slate-700">{c.dtiPct}%</b></span>}
                 {c.defaults != null && <span>Defaults <b className="font-semibold text-slate-700">{c.defaults}</b></span>}
                 {reasons.length > 0 && <span className="text-rose-600">{reasons.join("; ")}</span>}
                 {c.status === "APPROVED" && <span className="text-emerald-700">Limit {formatInr(c.approvedLimit)}</span>}

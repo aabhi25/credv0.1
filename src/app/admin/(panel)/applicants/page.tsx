@@ -92,7 +92,7 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
                 <th className="px-4 py-2.5 font-medium">Mobile</th>
                 <th className="px-4 py-2.5 font-medium">Program</th>
                 <th className="px-4 py-2.5 text-right font-medium">Score</th>
-                <th className="px-4 py-2.5 text-right font-medium">DTI</th>
+                <th className="px-4 py-2.5 text-right font-medium">FOIR</th>
                 <th className="px-4 py-2.5 font-medium">Result</th>
                 <th className="px-4 py-2.5 text-right font-medium">Limit</th>
                 <th className="px-4 py-2.5 font-medium">Checked</th>

@@ -28,6 +28,27 @@ export type BureauRequest = {
   reference: string;
 };
 
+/** One month of an account's repayment record. */
+export type RepaymentMonth = {
+  /** 0 for the report's own month, 1 for the month before, and so on. */
+  monthsAgo: number;
+  /**
+   * The most days past due the month's record allows. Bureaus often report bands, and this takes the top of
+   * the band (30–59 counts as 59). Settled, written-off and similar months count as 9999.
+   */
+  dpd: number;
+};
+
+/** One retail account, reduced to what credit rules look at. */
+export type Tradeline = {
+  goldLoan: boolean;
+  /** Sanctioned amount, or the credit limit for cards. Null if not reported. */
+  amount: number | null;
+  history: RepaymentMonth[];
+  /** Null if the account was never written off. Unknown parts are null. */
+  writeOff: { amount: number | null; monthsAgo: number | null } | null;
+};
+
 /** Normalised report every adapter must return, whatever the bureau's own format. */
 export type BureauReport = {
   /** False when the bureau has no credit file for the applicant. */
@@ -39,6 +60,10 @@ export type BureauReport = {
   defaults: number;
   /** Bureau's own report reference, kept for audit. */
   bureauRef: string | null;
+  /** Retail accounts, for rules on recent repayment and write-offs. */
+  tradelines: Tradeline[];
+  /** Credit enquiries in the 30 days before this report. */
+  enquiries30d: number;
 };
 
 /** Result of checking saved credentials without pulling a credit report. */

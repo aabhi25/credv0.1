@@ -36,7 +36,7 @@ export function BulkUpload({
 }: {
   programId: string;
   blockedReason: string | null;
-  /** Whether the program checks DTI, which needs each applicant's income. */
+  /** Whether the program's rules use each applicant's income. */
   askIncome: boolean;
 }) {
   const columns = askIncome ? COLUMNS : COLUMNS.filter((c) => c !== "income");

@@ -1,4 +1,13 @@
-import { BureauError, DEFAULT_EQUIFAX_SCOPE, type BureauAdapter, type BureauReport, type BureauRequest, type ProbeResult } from "./types";
+import {
+  BureauError,
+  DEFAULT_EQUIFAX_SCOPE,
+  type BureauAdapter,
+  type BureauReport,
+  type BureauRequest,
+  type ProbeResult,
+  type RepaymentMonth,
+  type Tradeline,
+} from "./types";
 
 // Equifax India CIR 360 credit report, REST/JSON over HTTPS.
 // Spec: CIR360 Report API 1.0.0 (OpenAPI, developer.equifax.in), with field details from the
@@ -56,6 +65,15 @@ const SEVERE_STATUS = new Set([
   "GI", // guarantee invoked
 ]);
 const SEVERE_TEXT = /written[\s-]?off|settled|suit[\s-]?filed|wil+ful|doubtful|loss|sub[\s-]?standard/i;
+
+// Top of each days-past-due band (spec Appendix I), e.g. "30+" is 30–59 days.
+const DPD_BAND_TOP: Record<string, number> = {
+  "000": 0, "01+": 29, "30+": 59, "60+": 89, "90+": 119, "120+": 179, "180+": 359, "360+": 539, "540+": 719, "720+": 9999,
+};
+const SEVERE_DPD_DAYS = 9999;
+const WRITE_OFF_STATUS = new Set(["WOF", "WOAS", "APWO", "PWOC", "PWOS"]);
+// Gold loan account types (Appendix A codes 07 and 30, or their names).
+const GOLD_LOAN = /gold/i;
 
 /** Equifax name fields accept letters, space and - ' . / only, max 40 chars each. */
 function cleanName(name: string) {
@@ -261,6 +279,73 @@ function isSevereAccount(account: Json) {
   );
 }
 
+/** Parses YYYY-MM-DD or DD-MM-YYYY. */
+function parseDate(value: unknown): Date | null {
+  const v = str(value);
+  const iso = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const dmy = v.match(/^(\d{2})-(\d{2})-(\d{4})/);
+  const [y, m, d] = iso ? [iso[1], iso[2], iso[3]] : dmy ? [dmy[3], dmy[2], dmy[1]] : [];
+  if (!y) return null;
+  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+const monthsBetween = (from: Date, to: Date) => (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth();
+
+/** How many months before the report a payment history key is: "11-24" (MM-YY) or "2024-11". */
+function monthsAgo(key: string, reportDate: Date): number | null {
+  const mmyy = key.match(/^(\d{2})-(\d{2})$/);
+  const yyyymm = key.match(/^(\d{4})-(\d{2})/);
+  const [month, year] = mmyy ? [Number(mmyy[1]), 2000 + Number(mmyy[2])] : yyyymm ? [Number(yyyymm[2]), Number(yyyymm[1])] : [0, 0];
+  if (month < 1 || month > 12) return null;
+  // Two-digit years from the last century, e.g. "99".
+  const fullYear = year > reportDate.getUTCFullYear() ? year - 100 : year;
+  return monthsBetween(new Date(Date.UTC(fullYear, month - 1, 1)), reportDate);
+}
+
+/** The most days past due one month's record allows (see RepaymentMonth). */
+function monthDpd(month: Json): number {
+  const codes = [month.PaymentStatus, month.SuitFiledStatus, month.AssetClassificationStatus].map((v) => str(v).toUpperCase());
+  if (codes.some((c) => SEVERE_STATUS.has(c))) return SEVERE_DPD_DAYS;
+  const exact = num(month.DaysPastDue);
+  if (exact !== null) return exact;
+  let worst = 0;
+  for (const code of codes) {
+    if (code in DPD_BAND_TOP) worst = Math.max(worst, DPD_BAND_TOP[code]);
+    // Special mention accounts (SMA-0 to SMA-2) are up to 90 days past due.
+    else if (code === "SPM" || code.startsWith("SMA")) worst = Math.max(worst, 89);
+  }
+  return worst;
+}
+
+function toTradeline(account: Json, reportDate: Date): Tradeline {
+  const months = arr(account.History48Months ?? account.History24Months);
+  const history: RepaymentMonth[] = [];
+  for (const m of months) {
+    const ago = monthsAgo(str(m.key), reportDate);
+    if (ago !== null && ago >= 0) history.push({ monthsAgo: ago, dpd: monthDpd(m) });
+  }
+
+  const writeOffAmount = num(account.WriteOffAmount) ?? num(account.WrittenOffAmtPrincipal);
+  const writeOffDate = parseDate(account.DateWrittenOff);
+  const writeOffMonths = months.filter((m) => WRITE_OFF_STATUS.has(str(m.PaymentStatus).toUpperCase()));
+  const writtenOff =
+    (writeOffAmount ?? 0) > 0 || writeOffDate !== null || writeOffMonths.length > 0 || /written[\s-]?off/i.test(str(account.AccountStatus));
+  const latestWriteOff = writeOffMonths
+    .map((m) => monthsAgo(str(m.key), reportDate))
+    .filter((v): v is number => v !== null)
+    .sort((a, b) => a - b)[0];
+
+  return {
+    goldLoan: GOLD_LOAN.test(str(account.AccountType)) || ["07", "30"].includes(str(account.AccountType)),
+    amount: [account.SanctionAmount, account.CreditLimit, account.HighCredit, account.DisbursedAmount].map(num).find((n) => (n ?? 0) > 0) ?? null,
+    history,
+    writeOff: writtenOff
+      ? { amount: writeOffAmount, monthsAgo: writeOffDate ? monthsBetween(writeOffDate, reportDate) : (latestWriteOff ?? null) }
+      : null,
+  };
+}
+
 type ReportParts = { data: Json; header: Json; summary: Json; accounts: Json[]; emi: number | null; writeOffs: number | null };
 
 /** CIR 360 API shape: a single ReportData object next to InquiryResponseHeader. */
@@ -299,7 +384,15 @@ export function parseEquifaxResponse(body: unknown): BureauReport {
   const header = obj(root.InquiryResponseHeader);
   const ccr = obj(root.CCRResponse);
 
-  const noFile = { hit: false, score: null, existingEmi: 0, defaults: 0, bureauRef: str(header.ReportOrderNO) || null };
+  const noFile: BureauReport = {
+    hit: false,
+    score: null,
+    existingEmi: 0,
+    defaults: 0,
+    bureauRef: str(header.ReportOrderNO) || null,
+    tradelines: [],
+    enquiries30d: 0,
+  };
   const error = responseError(root);
   if (error?.code === NO_RECORD) return noFile;
   if (error && isMismatch(error)) {
@@ -326,6 +419,15 @@ export function parseEquifaxResponse(body: unknown): BureauReport {
 
   const severeAccounts = parts.accounts.filter(isSevereAccount).length;
 
+  const reportDate = parseDate(parts.header.Date) ?? parseDate(header.Date) ?? new Date();
+  const summary30 = num(obj(parts.data.EnquirySummary).Past30Days);
+  const enquiries30d =
+    summary30 ??
+    arr(parts.data.Enquiries).filter((e) => {
+      const date = parseDate(e.Date);
+      return date !== null && reportDate.getTime() - date.getTime() <= 30 * 86_400_000;
+    }).length;
+
   return {
     // HitCode 00 = no credit file; "0" too, since the CIR 360 API sends it as a number.
     hit: hitCode ? !/^0+$/.test(hitCode) : parts.accounts.length > 0 || score !== null,
@@ -333,6 +435,8 @@ export function parseEquifaxResponse(body: unknown): BureauReport {
     existingEmi: Math.round(parts.emi ?? emiFromAccounts),
     defaults: Math.max(severeAccounts, parts.writeOffs ?? 0),
     bureauRef: str(header.ReportOrderNO) || str(parts.header.ReportOrderNO) || null,
+    tradelines: parts.accounts.map((a) => toTradeline(a, reportDate)),
+    enquiries30d,
   };
 }
 

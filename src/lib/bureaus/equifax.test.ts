@@ -13,7 +13,7 @@ import {
   reportHeaders,
   unwrapBureauError,
 } from "./equifax";
-import { BureauError, type BureauRequest } from "./types";
+import { BureauError, type BureauReport, type BureauRequest } from "./types";
 
 // Fixtures are synthetic but follow the structure of Equifax's IDCCR sample response and the
 // CIR 360 Report API spec.
@@ -41,6 +41,9 @@ function report(data: Record<string, unknown>, hitCode = "10") {
     },
   };
 }
+
+/** The fields every report had before repayment history was added. */
+const summary = ({ hit, score, existingEmi, defaults, bureauRef }: BureauReport) => ({ hit, score, existingEmi, defaults, bureauRef });
 
 const month = (key: string, status: string) => ({ key, PaymentStatus: status, SuitFiledStatus: "*", AssetClassificationStatus: "*" });
 
@@ -87,7 +90,7 @@ describe("parseEquifaxResponse", () => {
         ScoreDetails: [{ Type: "ERS", Version: "4.0", Value: "703" }],
       }),
     );
-    assert.deepEqual(result, { hit: true, score: 703, existingEmi: 6742, defaults: 0, bureauRef: "99887766" });
+    assert.deepEqual(summary(result), { hit: true, score: 703, existingEmi: 6742, defaults: 0, bureauRef: "99887766" });
   });
 
   it("counts each account with serious delinquency once", () => {
@@ -150,12 +153,12 @@ describe("parseEquifaxResponse", () => {
 
     it("reads only the retail report, whichever comes first", () => {
       const expected = { hit: true, score: 710, existingEmi: 5000, defaults: 0, bureauRef: "1" };
-      assert.deepEqual(parseEquifaxResponse(reply(retail, micro)), expected);
-      assert.deepEqual(parseEquifaxResponse(reply(micro, retail)), expected);
+      assert.deepEqual(summary(parseEquifaxResponse(reply(retail, micro))), expected);
+      assert.deepEqual(summary(parseEquifaxResponse(reply(micro, retail))), expected);
     });
 
     it("never uses the microfinance score", () => {
-      assert.deepEqual(parseEquifaxResponse(reply(micro)), { hit: false, score: null, existingEmi: 0, defaults: 0, bureauRef: "1" });
+      assert.deepEqual(summary(parseEquifaxResponse(reply(micro))), { hit: false, score: null, existingEmi: 0, defaults: 0, bureauRef: "1" });
       const noScore = { ...retail, CIRReportData: { ...retail.CIRReportData, ScoreDetails: [{ Type: "MRS", Value: "535" }] } };
       assert.equal(parseEquifaxResponse(reply(noScore)).score, null);
     });
@@ -270,6 +273,81 @@ describe("describeNetworkError", () => {
   });
 });
 
+describe("repayment history", () => {
+  // Report dated 15 Nov 2026, so "11-26" is 0 months ago and "05-26" is 6.
+  const reply = (accounts: unknown[], extra: Record<string, unknown> = {}) => ({
+    InquiryResponseHeader: { ReportOrderNO: "1", SuccessCode: "1", Date: "2026-11-15" },
+    CCRResponse: {
+      Status: "1",
+      CIRReportDataLst: [
+        {
+          InquiryResponseHeader: { HitCode: "10", Date: "15-11-2026" },
+          CIRReportData: { RetailAccountDetails: accounts, ScoreDetails: [{ Type: "ERS", Value: "720" }], ...extra },
+        },
+      ],
+    },
+  });
+  const lines = (accounts: unknown[], extra?: Record<string, unknown>) => parseEquifaxResponse(reply(accounts, extra)).tradelines;
+
+  it("dates each month from the report and takes the top of each band", () => {
+    const [line] = lines([
+      { AccountType: "Personal Loan", SanctionAmount: "50000", History48Months: [month("11-26", "000"), month("10-26", "01+"), month("05-26", "30+"), month("11-24", "60+"), month("10-24", "90+")] },
+    ]);
+    assert.deepEqual(line.history, [
+      { monthsAgo: 0, dpd: 0 },
+      { monthsAgo: 1, dpd: 29 },
+      { monthsAgo: 6, dpd: 59 },
+      { monthsAgo: 24, dpd: 89 },
+      { monthsAgo: 25, dpd: 119 },
+    ]);
+    assert.equal(line.amount, 50000);
+    assert.equal(line.goldLoan, false);
+  });
+
+  it("counts settled, written-off and NPA months as severe, and uses exact days when given", () => {
+    const [line] = lines([
+      {
+        History48Months: [
+          month("11-26", "SET"),
+          { key: "10-26", PaymentStatus: "000", AssetClassificationStatus: "SUB" },
+          { key: "09-26", DaysPastDue: "12" },
+          month("08-26", "SPM"),
+          month("07-26", "STD"),
+        ],
+      },
+    ]);
+    assert.deepEqual(line.history.map((m) => m.dpd), [9999, 9999, 12, 89, 0]);
+    assert.equal(line.amount, null);
+  });
+
+  it("recognises gold loans and uses a card's limit as its amount", () => {
+    const [gold, card] = lines([
+      { AccountType: "Gold Loan", SanctionAmount: "40000" },
+      { AccountType: "Credit Card", SanctionAmount: "0", CreditLimit: "75000" },
+    ]);
+    assert.equal(gold.goldLoan, true);
+    assert.equal(card.goldLoan, false);
+    assert.equal(card.amount, 75000);
+  });
+
+  it("dates write-offs from the write-off date, or the write-off month", () => {
+    const [dated, coded, clean] = lines([
+      { WriteOffAmount: "15000", DateWrittenOff: "2025-11-20" },
+      { AccountStatus: "Written-off", History48Months: [month("08-26", "WOF"), month("07-26", "90+")] },
+      { History48Months: [month("11-26", "000")] },
+    ]);
+    assert.deepEqual(dated.writeOff, { amount: 15000, monthsAgo: 12 });
+    assert.deepEqual(coded.writeOff, { amount: null, monthsAgo: 3 });
+    assert.equal(clean.writeOff, null);
+  });
+
+  it("counts enquiries from the summary, or from the list in the last 30 days", () => {
+    assert.equal(parseEquifaxResponse(reply([], { EnquirySummary: { Past30Days: "3" } })).enquiries30d, 3);
+    const enquiries = [{ Date: "2026-11-10" }, { Date: "2026-10-20" }, { Date: "2026-10-10" }];
+    assert.equal(parseEquifaxResponse(reply([], { Enquiries: enquiries })).enquiries30d, 2);
+  });
+});
+
 describe("parseEquifaxResponse (CIR 360 API shape)", () => {
   const cir360 = (reportData: Record<string, unknown>, hitCode: unknown = 10) => ({
     InquiryResponseHeader: { ReportOrderNO: "55443322", SuccessCode: 1, HitCode: hitCode },
@@ -289,7 +367,7 @@ describe("parseEquifaxResponse (CIR 360 API shape)", () => {
         ScoreDetails: [{ Type: "ERS", Version: "4.0", Value: "742" }],
       }),
     );
-    assert.deepEqual(result, { hit: true, score: 742, existingEmi: 8100, defaults: 1, bureauRef: "55443322" });
+    assert.deepEqual(summary(result), { hit: true, score: 742, existingEmi: 8100, defaults: 1, bureauRef: "55443322" });
   });
 
   it("treats a numeric HitCode 0 as no credit file", () => {

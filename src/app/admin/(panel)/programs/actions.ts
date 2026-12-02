@@ -19,6 +19,7 @@ export async function saveProgram(
   const parsed = programSchema.safeParse({
     ...Object.fromEntries(formData),
     active: formData.get("active") === "on",
+    ignoreGoldLoans: formData.get("ignoreGoldLoans") === "on",
   });
   if (!parsed.success) {
     const errors: Record<string, string> = {};

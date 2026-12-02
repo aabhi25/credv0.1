@@ -77,7 +77,17 @@ model Program {
   inquiryPurpose String  @default("05") // bureau enquiry purpose code, e.g. 05 = Personal Loan
   minScore      Int      @default(650)
   maxDtiPct     Int? // null = DTI isn't checked and applicants aren't asked for income
-  maxDefaults   Int      @default(0)
+  maxDefaults   Int? // null: not checked
+  minIncome     Int? // monthly income; null: not checked
+  // Most days past due allowed in the last 6, 12 and 24 months; null: not checked
+  maxDpd6m      Int?
+  maxDpd12m     Int?
+  maxDpd24m     Int?
+  dpdMinAmount  Int      @default(0) // late payment rules ignore accounts smaller than this
+  writeOffMonths    Int? // no write-off in this many months; null: not checked
+  writeOffMinAmount Int  @default(0) // write-offs of this amount or less are ignored
+  maxEnquiries30d   Int? // most credit enquiries in the last 30 days; null: not checked
+  ignoreGoldLoans   Boolean @default(false) // in late payment and write-off rules
   minAge        Int      @default(21)
   maxAge        Int      @default(60)
   approvedLimit Int      @default(50000)

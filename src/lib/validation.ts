@@ -46,9 +46,14 @@ export const applicantSchema = z.object({
 
 const withoutIncome = applicantSchema.omit({ monthlyIncome: true });
 
-/** Income is only needed for the DTI rule, so it's only asked for when a program has one. */
-export function applicantSchemaFor(program: { maxDtiPct: number | null }) {
-  return program.maxDtiPct === null ? withoutIncome : applicantSchema;
+/** Whether a program's rules need the applicant's income (FOIR or minimum income). */
+export function needsIncome(program: { maxDtiPct: number | null; minIncome: number | null }) {
+  return program.maxDtiPct !== null || program.minIncome !== null;
+}
+
+/** Income is only asked for when a program's rules use it. */
+export function applicantSchemaFor(program: { maxDtiPct: number | null; minIncome: number | null }) {
+  return needsIncome(program) ? applicantSchema : withoutIncome;
 }
 
 export type ApplicantInput = z.infer<typeof withoutIncome> & { monthlyIncome?: number };
@@ -80,6 +85,10 @@ export function maskPan(pan: string): string {
   return `XXXXX${pan.slice(5)}`;
 }
 
+/** A whole number in range, or null when the field is blank (the rule is off). */
+const optionalInt = (min: number, max: number) =>
+  z.preprocess((v) => (v === "" ? null : v), z.coerce.number().int().min(min).max(max).nullable());
+
 export const programSchema = z
   .object({
     name: z.string().trim().min(2, "Name is required").max(80),
@@ -95,9 +104,18 @@ export const programSchema = z
       .string()
       .refine((v) => INQUIRY_PURPOSES.some((p) => p.code === v), "Choose the loan type for bureau enquiries"),
     minScore: z.coerce.number().int().min(300).max(900),
-    // Blank: the program doesn't check DTI.
-    maxDtiPct: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().int().min(0).max(100).nullable()),
-    maxDefaults: z.coerce.number().int().min(0).max(10),
+    // Blank turns a rule off.
+    maxDtiPct: optionalInt(0, 100),
+    minIncome: optionalInt(0, 10_00_00_000),
+    maxDpd6m: optionalInt(0, 999),
+    maxDpd12m: optionalInt(0, 999),
+    maxDpd24m: optionalInt(0, 999),
+    dpdMinAmount: z.coerce.number().int().min(0).max(10_00_00_000),
+    writeOffMonths: optionalInt(1, 48),
+    writeOffMinAmount: z.coerce.number().int().min(0).max(10_00_00_000),
+    maxEnquiries30d: optionalInt(0, 99),
+    ignoreGoldLoans: z.boolean(),
+    maxDefaults: optionalInt(0, 10),
     minAge: z.coerce.number().int().min(18).max(80),
     maxAge: z.coerce.number().int().min(18).max(100),
     approvedLimit: z.coerce.number().int().min(1000).max(100_000_000),
