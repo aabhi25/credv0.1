@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { Clock } from "lucide-react";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { Clock, LogOut, ShieldAlert, UserRound } from "lucide-react";
 import { APP_NAME, LogoMark } from "@/components/Logo";
+import { getSessionUser } from "@/lib/auth";
 import { BUREAU_LABELS, type BureauCode } from "@/lib/bureaus";
+import { checkAccess } from "@/lib/check-access";
+import { parseDateRange } from "@/lib/date-range";
 import { db } from "@/lib/db";
 import { programAvailability } from "@/lib/eligibility";
+import { logout } from "../../admin/login/actions";
 import { CheckForm } from "./CheckForm";
 import { needsIncome } from "@/lib/validation";
 
@@ -23,9 +28,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function CheckPage({ params }: Props) {
   const program = await getProgram((await params).slug);
   if (!program) notFound();
+  const access = checkAccess(program, await getSessionUser());
+  if (!access.ok && access.reason === "SIGN_IN") redirect(`/admin/login?next=/check/${program.slug}`);
+  if (!access.ok && access.reason === "CHANGE_PASSWORD") redirect(`/staff/password?next=/check/${program.slug}`);
+  const checker = access.ok ? access.checker : null;
   const bureauLabel = BUREAU_LABELS[program.bureau as BureauCode] ?? program.bureau;
   // Applicants never see the internal reason (e.g. bureau not integrated), only that it isn't open yet.
   const available = (await programAvailability(program)).ok;
+  const checksToday = checker
+    ? await db.bureauPull.count({ where: { checkedById: checker.id, createdAt: { gte: parseDateRange({ range: "today" }).from! } } })
+    : 0;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -42,9 +54,50 @@ export default async function CheckPage({ params }: Props) {
         </div>
       </div>
       <main className="mx-auto -mt-24 max-w-md px-4 pb-16">
+        {checker && (
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-white/10 px-4 py-2 text-white ring-1 ring-white/20 backdrop-blur">
+            <span className="flex min-w-0 items-center gap-2.5">
+              <UserRound className="h-4 w-4 shrink-0 text-gold-400" />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium">{checker.name}</span>
+                <span className="block text-xs text-navy-200">
+                  {checksToday} check{checksToday === 1 ? "" : "s"} today
+                </span>
+              </span>
+            </span>
+            <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs text-navy-100 sm:flex-row sm:items-center sm:gap-3">
+              <Link href={`/staff/password?next=/check/${program.slug}`} className="hover:text-white">
+                Change password
+              </Link>
+              <form action={logout}>
+                <button className="inline-flex items-center gap-1 hover:text-white">
+                  <LogOut className="h-3.5 w-3.5" /> Sign out
+                </button>
+              </form>
+            </span>
+          </div>
+        )}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xl shadow-navy-900/5 sm:p-8">
-          {available ? (
-            <CheckForm slug={program.slug} bureauLabel={bureauLabel} askIncome={needsIncome(program)} />
+          {!access.ok ? (
+            <div className="py-6 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
+                <ShieldAlert className="h-6 w-6 text-slate-500" />
+              </div>
+              <h2 className="mt-4 text-lg font-semibold text-navy-900">This link isn&apos;t for your account</h2>
+              <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500">
+                Your admin has given you a different program. Open your own link, or ask your admin to change your program.
+              </p>
+              <div className="mt-5 flex justify-center gap-3 text-sm">
+                <Link href="/staff" className="font-medium text-navy-700 hover:text-navy-900">
+                  Go to my program
+                </Link>
+                <form action={logout}>
+                  <button className="font-medium text-slate-500 hover:text-navy-900">Sign out</button>
+                </form>
+              </div>
+            </div>
+          ) : available ? (
+            <CheckForm slug={program.slug} bureauLabel={bureauLabel} askIncome={needsIncome(program)} staff={Boolean(checker)} />
           ) : (
             <div className="py-6 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">

@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState, useTransition, type FormEvent } fr
 import { AlertTriangle, CircleCheck, CircleX, KeyRound, Loader2, Pencil, Plus, PlugZap, UserPlus } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Modal";
+import { PasswordInput } from "@/components/PasswordInput";
 import { PinStateFields } from "@/components/PinStateFields";
 import { ActiveBadge, BureauStatusBadge, Button, Field, inputClass, Switch } from "@/components/ui";
 import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
@@ -36,42 +37,6 @@ function useSubmit(action: (fd: FormData) => void) {
     const fd = new FormData(e.currentTarget);
     startTransition(() => action(fd));
   };
-}
-
-function generatePassword() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
-  const bytes = crypto.getRandomValues(new Uint8Array(14));
-  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
-}
-
-function PasswordInput({ name, error, optional = false }: { name: string; error?: string; optional?: boolean }) {
-  const [value, setValue] = useState("");
-  return (
-    <Field
-      label={optional ? "New password (optional)" : "Password"}
-      error={error}
-      hint={optional ? "Leave blank to keep the current password" : "At least 8 characters. Share it securely."}
-    >
-      <div className="flex gap-2">
-        <input
-          name={name}
-          type="text"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          autoComplete="new-password"
-          spellCheck={false}
-          className={`${inputClass} font-mono`}
-        />
-        <button
-          type="button"
-          onClick={() => setValue(generatePassword())}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-navy-900 hover:bg-slate-50"
-        >
-          <KeyRound className="h-3.5 w-3.5" /> Generate
-        </button>
-      </div>
-    </Field>
-  );
 }
 
 /** "New organization" button that opens the create form in a popup. */
@@ -834,6 +799,8 @@ export function OrganizationFeatures({
   orgName,
   autoDeleteApplicants,
   adminBureauSwitch,
+  employeeLogins,
+  employeeCount,
   retentionDays,
   expiredApplicants,
   switchedOff,
@@ -842,6 +809,9 @@ export function OrganizationFeatures({
   orgName: string;
   autoDeleteApplicants: boolean;
   adminBureauSwitch: boolean;
+  employeeLogins: boolean;
+  /** Active employee accounts, signed out if employee logins are turned off. */
+  employeeCount: number;
   retentionDays: number;
   /** Applicant records that turning auto-delete on would delete straight away. */
   expiredApplicants: number;
@@ -866,6 +836,13 @@ export function OrganizationFeatures({
       title: "Bureau on/off switch for admins",
       description: "Its admins get a switch on their dashboard to stop and restart all credit bureau enquiries, e.g. Equifax.",
     },
+    {
+      key: "employeeLogins",
+      on: employeeLogins,
+      title: "Employee logins",
+      description:
+        "Its admins can add employees, such as salespeople, who sign in to run checks on the one program chosen for them, and limit program links to those employees.",
+    },
   ];
 
   const toggle = async (key: OrganizationFeature, on: boolean) => {
@@ -879,6 +856,13 @@ export function OrganizationFeatures({
             : ""
         }Deleted details can't be recovered, and its dashboard and exports will only cover the last ${retentionDays} days.`,
         confirmLabel: "Turn on auto-delete",
+        tone: "danger",
+      });
+    } else if (key === "employeeLogins" && !on && employeeCount) {
+      ok = await confirm({
+        title: `Turn off employee logins for ${orgName}?`,
+        message: `Its ${employeeCount} employee${employeeCount === 1 ? " is" : "s are"} signed out at once and can't sign in. Links limited to employees stay closed to everyone except its admins. Turning it back on restores their access.`,
+        confirmLabel: "Turn off employee logins",
         tone: "danger",
       });
     } else if (key === "adminBureauSwitch" && !on && switchedOff.length) {

@@ -34,6 +34,7 @@ type Values = {
   maxAge: number;
   approvedLimit: number;
   active: boolean;
+  employeesOnly: boolean;
 };
 
 // New programs start from the default policy (Caprion's sheet). Each rule can be changed or turned off.
@@ -47,6 +48,7 @@ const DEFAULTS: Values = {
   minIncome: 25000,
   approvedLimit: 50000,
   active: true,
+  employeesOnly: false,
 };
 
 const COMMON_CATEGORIES = ["Education", "Consumer Brands", "Personal Loan", "Two-Wheeler", "Home Improvement", "Healthcare"];
@@ -115,6 +117,7 @@ function toValues(p: Program | undefined, fallbackBureau: string): Values {
     maxAge: p.maxAge,
     approvedLimit: p.approvedLimit,
     active: p.active,
+    employeesOnly: p.employeesOnly,
   };
 }
 
@@ -124,6 +127,8 @@ export function ProgramForm({
   allowed,
   baseUrl,
   categories = [],
+  employeeLogins = false,
+  employeeCount = 0,
 }: {
   program?: Program;
   bureauStatus: Record<BureauCode, BureauStatus>;
@@ -132,6 +137,9 @@ export function ProgramForm({
   baseUrl: string;
   /** Categories already used in this organization, offered as suggestions. */
   categories?: string[];
+  /** Whether the organization can have employees, and how many active ones have this program. */
+  employeeLogins?: boolean;
+  employeeCount?: number;
 }) {
   const saved = toValues(program, allowed[0] ?? DEFAULTS.bureau);
   const [v, setV] = useState<Values>(saved);
@@ -183,6 +191,7 @@ export function ProgramForm({
       <input type="hidden" name="maxAge" value={v.maxAge} />
       <input type="hidden" name="approvedLimit" value={v.approvedLimit} />
       {v.active && <input type="hidden" name="active" value="on" />}
+      {v.employeesOnly && <input type="hidden" name="employeesOnly" value="on" />}
 
       <div className="space-y-4">
         <Section step={1} title="Basics" description="How this program appears to your team and applicants.">
@@ -521,6 +530,20 @@ export function ProgramForm({
             </div>
             <Switch on={v.active} onChange={(on) => set("active", on)} label="Accept applications" />
           </div>
+
+          {(employeeLogins || v.employeesOnly) && (
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-slate-200 px-3.5 py-3">
+              <div>
+                <div className="text-sm font-medium text-slate-900">Employees only</div>
+                <div className="text-xs text-slate-500">
+                  {v.employeesOnly
+                    ? `Only signed-in employees who have this program (and admins) can use the link. ${employeeCount} employee${employeeCount === 1 ? " has" : "s have"} it.`
+                    : "Anyone with the link can check their eligibility. Turn on so only your employees who have this program can."}
+                </div>
+              </div>
+              <Switch on={v.employeesOnly} onChange={(on) => set("employeesOnly", on)} label="Employees only" />
+            </div>
+          )}
         </Section>
       </div>
 

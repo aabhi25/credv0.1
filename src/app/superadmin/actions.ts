@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { fieldErrors, loginIdSchema, loginIdTaken, nameSchema, passwordSchema } from "@/lib/accounts";
 import { requireSuperadmin } from "@/lib/auth";
 import { loggedPull } from "@/lib/bureau-pulls";
 import { BureauError, getBureauAdapter } from "@/lib/bureaus";
@@ -18,25 +19,10 @@ import { applicantSchema, parseDob } from "@/lib/validation";
 
 export type FormState = { errors?: Record<string, string>; ok?: string };
 
-const name = z.string().trim().min(2, "Enter a name").max(80);
-// Sign-in ID: an email address, or a plain username such as "superadmin".
-const email = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .refine((v) => z.email().safeParse(v).success || /^[a-z0-9][a-z0-9._-]{2,39}$/.test(v), "Enter an email or a username (3+ letters/numbers)");
-const password = z.string().min(8, "Use at least 8 characters").max(128);
-
-function fieldErrors(error: z.ZodError) {
-  const errors: Record<string, string> = {};
-  for (const issue of error.issues) errors[String(issue.path[0])] ??= issue.message;
-  return errors;
-}
-
-async function emailTaken(value: string, exceptUserId?: string) {
-  const user = await db.adminUser.findUnique({ where: { email: value } });
-  return Boolean(user && user.id !== exceptUserId);
-}
+const name = nameSchema;
+const email = loginIdSchema;
+const password = passwordSchema;
+const emailTaken = loginIdTaken;
 
 export async function createOrganization(_prev: FormState, formData: FormData): Promise<FormState> {
   await requireSuperadmin();
@@ -89,7 +75,8 @@ export async function setOrganizationActive(orgId: string, active: boolean) {
   revalidatePath("/superadmin", "layout");
 }
 
-export type OrganizationFeature = "autoDeleteApplicants" | "adminBureauSwitch";
+export type OrganizationFeature = "autoDeleteApplicants" | "adminBureauSwitch" | "employeeLogins";
+const FEATURES: OrganizationFeature[] = ["autoDeleteApplicants", "adminBureauSwitch", "employeeLogins"];
 
 /**
  * Turns a per-organization feature on or off. Turning auto-delete on deletes the details that are
@@ -97,7 +84,7 @@ export type OrganizationFeature = "autoDeleteApplicants" | "adminBureauSwitch";
  */
 export async function setOrganizationFeature(orgId: string, feature: OrganizationFeature, on: boolean): Promise<FormState> {
   await requireSuperadmin();
-  if (feature !== "autoDeleteApplicants" && feature !== "adminBureauSwitch") return { errors: { form: "Unknown feature" } };
+  if (!FEATURES.includes(feature)) return { errors: { form: "Unknown feature" } };
   const { count } = await db.organization.updateMany({ where: { id: orgId }, data: { [feature]: on } });
   if (!count) return { errors: { form: "Organization not found" } };
 
@@ -311,7 +298,7 @@ export async function runBureauTestEnquiry(
   try {
     const adapter = getBureauAdapter(code, creds);
     // A real pull on the organization's membership, so it's logged like any other.
-    const report = await loggedPull({ organizationId: orgId, bureau: code, endpointUrl: creds.endpointUrl, source: "TEST" }, () =>
+    const { report } = await loggedPull({ organizationId: orgId, bureau: code, endpointUrl: creds.endpointUrl, source: "TEST" }, () =>
       adapter.fetchReport({
         name: a.name,
         pan: a.pan,

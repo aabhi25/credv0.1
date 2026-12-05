@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Program } from "@prisma/client";
 import { BUREAU_LABELS, BureauError, bureauStatus, getBureauAdapter, type BureauCode, type BureauReport } from "./bureaus";
-import { loggedPull } from "./bureau-pulls";
+import { loggedPull, setPullDecision } from "./bureau-pulls";
 import { db } from "./db";
 import { hasUsableCredentials, loadBureauCredentials } from "./org-bureaus";
 import { evaluate } from "./rules";
@@ -43,6 +43,8 @@ export async function runEligibilityCheck(
   program: Program,
   input: ApplicantInput,
   source: "LINK" | "BULK",
+  /** The employee or admin who ran it, if any. */
+  checkedById: string | null = null,
 ): Promise<CheckOutcome> {
   const dob = parseDob(input.dob)!;
   const age = ageFrom(dob);
@@ -54,19 +56,21 @@ export async function runEligibilityCheck(
   let report: BureauReport | null = null;
   let dtiPct: number | null = null;
   let mismatch = false;
+  let pullId: string | null = null;
 
   try {
     const availability = await programAvailability(program);
     if (!availability.ok) throw new BureauError(availability.reason);
     const creds = await loadBureauCredentials(program.organizationId, bureau);
     const adapter = getBureauAdapter(bureau, creds);
-    report = await loggedPull(
+    ({ report, pullId } = await loggedPull(
       {
         organizationId: program.organizationId,
         bureau,
         endpointUrl: creds!.endpointUrl,
         source,
         program: { id: program.id, name: program.name },
+        checkedById,
       },
       () =>
         adapter.fetchReport({
@@ -80,7 +84,7 @@ export async function runEligibilityCheck(
           inquiryPurpose: program.inquiryPurpose,
           reference: randomUUID().replace(/-/g, "").slice(0, 20),
         }),
-    );
+    ));
     if (input.monthlyIncome) dtiPct = Math.round((report.existingEmi / input.monthlyIncome) * 100);
 
     if (!report.hit || report.score === null) {
@@ -104,6 +108,7 @@ export async function runEligibilityCheck(
       reasons = result.reasons;
       approvedLimit = result.approvedLimit;
     }
+    await setPullDecision(pullId, status);
   } catch (err) {
     status = "ERROR";
     mismatch = err instanceof BureauError && err.code === "IDENTITY_MISMATCH";
@@ -131,6 +136,7 @@ export async function runEligibilityCheck(
       approvedLimit,
       latencyMs: Date.now() - started,
       source,
+      checkedById,
     },
   });
 

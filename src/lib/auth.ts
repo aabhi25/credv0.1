@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { db } from "./db";
 import { SESSION_COOKIE, verifySessionToken } from "./session";
 
-export type Role = "SUPERADMIN" | "ADMIN";
+export type Role = "SUPERADMIN" | "ADMIN" | "EMPLOYEE";
 
 /** The signed-in user, or null if the session is invalid, revoked, or the account or organization is disabled. */
 export async function getSessionUser() {
@@ -20,17 +20,21 @@ export async function getSessionUser() {
       active: true,
       sessionVersion: true,
       organizationId: true,
-      organization: { select: { id: true, name: true, active: true } },
+      programId: true,
+      mustChangePassword: true,
+      organization: { select: { id: true, name: true, active: true, employeeLogins: true } },
     },
   });
   if (!user || !user.active || user.sessionVersion !== session.ver) return null;
-  if (user.role === "ADMIN" && !user.organization?.active) return null;
+  if (user.role !== "SUPERADMIN" && !user.organization?.active) return null;
+  // Employees can only sign in while their organization has employee logins turned on.
+  if (user.role === "EMPLOYEE" && !user.organization?.employeeLogins) return null;
   // Only superadmins can view an organization as its admin.
   return { ...user, viewingOrganizationId: user.role === "SUPERADMIN" ? (session.org ?? null) : null };
 }
 
 export function homeFor(role: string) {
-  return role === "SUPERADMIN" ? "/superadmin" : "/admin";
+  return role === "SUPERADMIN" ? "/superadmin" : role === "EMPLOYEE" ? "/staff" : "/admin";
 }
 
 /**
@@ -47,7 +51,7 @@ export async function getAdminContext() {
   if (user.role === "SUPERADMIN" && user.viewingOrganizationId) {
     const organization = await db.organization.findUnique({
       where: { id: user.viewingOrganizationId },
-      select: { id: true, name: true, active: true },
+      select: { id: true, name: true, active: true, employeeLogins: true },
     });
     if (organization) {
       return { user, admin: { ...base, organizationId: organization.id, organization, viewingAsSuperadmin: true } };
@@ -62,6 +66,14 @@ export async function requireAdmin() {
   if (!user) redirect("/admin/login");
   if (!admin) redirect(homeFor(user.role));
   return admin;
+}
+
+/** An organization's employee (e.g. a salesperson). Use at the top of every /staff page and action. */
+export async function requireEmployee() {
+  const user = await getSessionUser();
+  if (!user) redirect("/admin/login");
+  if (user.role !== "EMPLOYEE") redirect(homeFor(user.role));
+  return user;
 }
 
 /** Platform owner. Use at the top of every /superadmin page and server action. */

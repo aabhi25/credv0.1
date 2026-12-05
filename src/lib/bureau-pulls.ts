@@ -35,40 +35,56 @@ type PullMeta = {
   endpointUrl: string;
   source: PullSource;
   program?: { id: string; name: string };
+  /** The employee or admin who ran the check. */
+  checkedById?: string | null;
 };
+
+async function recordPull(meta: PullMeta, outcome: PullOutcome, errorCode: string | null, started: number) {
+  try {
+    const pull = await db.bureauPull.create({
+      data: {
+        organizationId: meta.organizationId,
+        bureau: meta.bureau,
+        environment: environmentOf(meta.bureau, meta.endpointUrl),
+        source: meta.source,
+        programId: meta.program?.id ?? null,
+        programName: meta.program?.name ?? "",
+        checkedById: meta.checkedById ?? null,
+        outcome,
+        errorCode,
+        latencyMs: Date.now() - started,
+      },
+    });
+    return pull.id;
+  } catch (err) {
+    console.error("[pulls] Couldn't log a bureau pull", err);
+    return null;
+  }
+}
 
 /**
  * Requests a report from the bureau and logs the pull, whatever the outcome. The log never holds
  * applicant details: only who asked, when, and what came back.
  */
-export async function loggedPull(meta: PullMeta, fetchReport: () => Promise<BureauReport>): Promise<BureauReport> {
+export async function loggedPull(
+  meta: PullMeta,
+  fetchReport: () => Promise<BureauReport>,
+): Promise<{ report: BureauReport; pullId: string | null }> {
   const started = Date.now();
-  let outcome: PullOutcome = "ERROR";
-  let errorCode: string | null = null;
+  let report: BureauReport;
   try {
-    const report = await fetchReport();
-    outcome = report.hit ? "REPORT" : "NO_RECORD";
-    return report;
+    report = await fetchReport();
   } catch (err) {
-    errorCode = ((err instanceof BureauError && err.code) || "UNKNOWN").slice(0, 60);
+    await recordPull(meta, "ERROR", ((err instanceof BureauError && err.code) || "UNKNOWN").slice(0, 60), started);
     throw err;
-  } finally {
-    await db.bureauPull
-      .create({
-        data: {
-          organizationId: meta.organizationId,
-          bureau: meta.bureau,
-          environment: environmentOf(meta.bureau, meta.endpointUrl),
-          source: meta.source,
-          programId: meta.program?.id ?? null,
-          programName: meta.program?.name ?? "",
-          outcome,
-          errorCode,
-          latencyMs: Date.now() - started,
-        },
-      })
-      .catch((err) => console.error("[pulls] Couldn't log a bureau pull", err));
   }
+  return { report, pullId: await recordPull(meta, report.hit ? "REPORT" : "NO_RECORD", null, started) };
+}
+
+/** Records whether the applicant was eligible, so per-employee counts outlive the applicant's details. */
+export async function setPullDecision(pullId: string | null, decision: "APPROVED" | "DECLINED") {
+  if (!pullId) return;
+  await db.bureauPull.update({ where: { id: pullId }, data: { decision } }).catch((err) => console.error("[pulls] Couldn't record a decision", err));
 }
 
 export type PullTotals = { total: number; REPORT: number; NO_RECORD: number; ERROR: number; testEnvironment: number };

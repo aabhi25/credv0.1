@@ -8,7 +8,7 @@ import { getBaseUrl } from "@/lib/url";
 import { ProgramForm } from "../ProgramForm";
 
 export default async function NewProgramPage() {
-  const { organizationId } = await requireAdmin();
+  const { organizationId, organization } = await requireAdmin();
   const [allowed, statuses, baseUrl, existing] = await Promise.all([
     enabledBureaus(organizationId),
     orgBureauStatuses(organizationId),
@@ -40,6 +40,7 @@ export default async function NewProgramPage() {
           allowed={allowed}
           baseUrl={baseUrl}
           categories={existing.map((p) => p.category)}
+          employeeLogins={organization.employeeLogins}
         />
       )}
     </div>

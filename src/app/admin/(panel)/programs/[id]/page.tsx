@@ -17,7 +17,7 @@ import { needsIncome } from "@/lib/validation";
 export const dynamic = "force-dynamic";
 
 export default async function ProgramPage({ params }: { params: Promise<{ id: string }> }) {
-  const { organizationId } = await requireAdmin();
+  const { organizationId, organization } = await requireAdmin();
   const { id } = await params;
   const [program, baseUrl] = await Promise.all([
     db.program.findFirst({
@@ -30,11 +30,12 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
     getBaseUrl(),
   ]);
   if (!program) notFound();
-  const [availability, allowed, statuses, existing] = await Promise.all([
+  const [availability, allowed, statuses, existing, employeeCount] = await Promise.all([
     programAvailability(program),
     enabledBureaus(organizationId),
     orgBureauStatuses(organizationId),
     db.program.findMany({ where: { organizationId }, select: { category: true }, distinct: ["category"] }),
+    db.adminUser.count({ where: { organizationId, role: "EMPLOYEE", active: true, programId: id } }),
   ]);
   const blockedReason = availability.ok ? null : availability.reason;
 
@@ -78,6 +79,8 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
         allowed={allowed}
         baseUrl={baseUrl}
         categories={existing.map((p) => p.category)}
+        employeeLogins={organization.employeeLogins}
+        employeeCount={employeeCount}
       />
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">

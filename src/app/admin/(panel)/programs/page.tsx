@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Lock, Plus } from "lucide-react";
 import { CopyLink } from "@/components/CopyLink";
 import { ActiveBadge, BureauStatusBadge, Card, PageIntro, Pill, primaryLinkClass } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
@@ -46,6 +46,11 @@ export default async function ProgramsPage() {
             <div className="mt-3 flex flex-wrap gap-2">
               <Pill>{BUREAU_LABELS[p.bureau as BureauCode] ?? p.bureau}</Pill>
               <BureauStatusBadge status={statuses[p.bureau as BureauCode]} />
+              {p.employeesOnly && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                  <Lock className="h-3 w-3" /> Employees only
+                </span>
+              )}
             </div>
             <dl className="mt-5 grid grid-cols-3 gap-4 text-sm">
               <div>

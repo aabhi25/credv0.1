@@ -7,14 +7,25 @@ import { Button, Field, inputClass } from "@/components/ui";
 import { formatInr } from "@/lib/format";
 import { checkEligibility, type CheckState } from "./actions";
 
-export function CheckForm({ slug, bureauLabel, askIncome }: { slug: string; bureauLabel: string; askIncome: boolean }) {
+/** `staff`: an employee or admin is filling it in for a customer, so the wording speaks about the customer. */
+export function CheckForm({
+  slug,
+  bureauLabel,
+  askIncome,
+  staff = false,
+}: {
+  slug: string;
+  bureauLabel: string;
+  askIncome: boolean;
+  staff?: boolean;
+}) {
   const [state, action, pending] = useActionState<CheckState, FormData>(checkEligibility.bind(null, slug), {
     kind: "idle",
   });
 
   const [, startTransition] = useTransition();
 
-  if (state.kind === "result") return <Result state={state} />;
+  if (state.kind === "result") return staff ? <StaffResult state={state} /> : <Result state={state} />;
 
   // Submit without React's automatic form reset so values survive validation errors. The form keeps its
   // action too, so it still posts if it's submitted before the page's script has loaded.
@@ -95,7 +106,9 @@ export function CheckForm({ slug, bureauLabel, askIncome }: { slug: string; bure
         <label className="flex items-start gap-3 text-sm text-slate-600">
           <input name="consent" type="checkbox" className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-navy-900" />
           <span>
-            I authorise the lender to fetch my credit report from {bureauLabel} to check my loan eligibility.
+            {staff
+              ? `The customer has agreed to let the lender fetch their credit report from ${bureauLabel} to check their loan eligibility.`
+              : `I authorise the lender to fetch my credit report from ${bureauLabel} to check my loan eligibility.`}
           </span>
         </label>
         {errors.consent && <span className="mt-1 block text-xs text-rose-600">{errors.consent}</span>}
@@ -111,7 +124,8 @@ export function CheckForm({ slug, bureauLabel, askIncome }: { slug: string; bure
         )}
       </Button>
       <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
-        <Lock className="h-3.5 w-3.5" /> Your details are encrypted in transit and used only for this check.
+        <Lock className="h-3.5 w-3.5" /> {staff ? "Customer details are" : "Your details are"} encrypted in transit and used only for
+        this check.
       </p>
     </form>
   );
@@ -161,6 +175,43 @@ function Result({ state }: { state: Extract<CheckState, { kind: "result" }> }) {
           : "You are not pre-approved for this offer right now. You can check again later."}
       </p>
       {again}
+    </div>
+  );
+}
+
+/** The result as an employee sees it: about the customer, not addressed to them. */
+function StaffResult({ state }: { state: Extract<CheckState, { kind: "result" }> }) {
+  const approved = state.status === "APPROVED";
+  return (
+    <div className="py-4 text-center">
+      <div
+        className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${approved ? "bg-emerald-50 ring-8 ring-emerald-50/50" : "bg-slate-100"}`}
+      >
+        {approved ? <BadgeCheck className="h-7 w-7 text-emerald-600" /> : <CircleAlert className="h-7 w-7 text-slate-500" />}
+      </div>
+      <p className="mt-5 text-sm text-slate-500">{state.name}</p>
+      <h2 className="mt-1 text-xl font-semibold text-navy-900">
+        {approved ? "Eligible" : state.status === "DECLINED" ? "Not eligible for this offer" : "Check didn't complete"}
+      </h2>
+      {approved && (
+        <>
+          <p className="mt-3 text-sm text-slate-500">Pre-approved for a credit limit of up to</p>
+          <p className="mt-1 text-4xl font-semibold tracking-tight text-navy-900">{formatInr(state.approvedLimit)}</p>
+        </>
+      )}
+      {state.status === "ERROR" && (
+        <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500">
+          {state.mismatch
+            ? "The details don't match the credit bureau's records. Check the name, PAN, date of birth and mobile number with the customer and try again."
+            : "The credit report couldn't be fetched just now. Please try again in a little while."}
+        </p>
+      )}
+      <button
+        onClick={() => window.location.reload()}
+        className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-navy-800"
+      >
+        <RotateCcw className="h-4 w-4" /> Check another customer
+      </button>
     </div>
   );
 }

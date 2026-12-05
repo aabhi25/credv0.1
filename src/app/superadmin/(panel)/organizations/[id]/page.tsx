@@ -31,7 +31,7 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
     db.organization.findUnique({
       where: { id },
       include: {
-        users: { orderBy: { createdAt: "asc" } },
+        users: { where: { role: "ADMIN" }, orderBy: { createdAt: "asc" } },
         bureaus: true,
         bureauCredentials: {
           select: { bureau: true, hint: true, endpointUrl: true, encrypted: true, updatedAt: true, lastTestedAt: true, lastTestOk: true, lastTestMessage: true },
@@ -42,11 +42,12 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
     getBaseUrl(),
   ]);
   if (!org) notFound();
-  const [statuses, eligible, missingDefaults, expiredApplicants] = await Promise.all([
+  const [statuses, eligible, missingDefaults, expiredApplicants, employeeCount] = await Promise.all([
     orgBureauStatuses(org.id),
     db.eligibilityCheck.count({ where: { program: { organizationId: org.id }, status: "APPROVED" } }),
     missingDefaultPrograms(org.id),
     countExpiredApplicants(org.id),
+    db.adminUser.count({ where: { organizationId: org.id, role: "EMPLOYEE", active: true } }),
   ]);
   const totalChecks = org.programs.reduce((sum, p) => sum + p._count.checks, 0);
   const bureaus = BUREAUS.map((code) => ({
@@ -64,7 +65,7 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
     })(),
   }));
   const stats = [
-    { label: "Admins", value: org.users.length },
+    { label: org.employeeLogins ? "Admins · employees" : "Admins", value: org.employeeLogins ? `${org.users.length} · ${employeeCount}` : org.users.length },
     { label: "Programs", value: org.programs.length },
     { label: "Checks", value: totalChecks },
     { label: "Eligible", value: eligible },
@@ -192,6 +193,8 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
           orgName={org.name}
           autoDeleteApplicants={org.autoDeleteApplicants}
           adminBureauSwitch={org.adminBureauSwitch}
+          employeeLogins={org.employeeLogins}
+          employeeCount={employeeCount}
           retentionDays={RETENTION_DAYS}
           expiredApplicants={expiredApplicants}
           switchedOff={org.bureaus.filter((b) => b.enabled && b.switchedOff).map((b) => BUREAU_LABELS[b.bureau as BureauCode] ?? b.bureau)}

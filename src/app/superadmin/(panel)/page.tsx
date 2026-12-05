@@ -21,7 +21,7 @@ export default async function OrganizationsPage({ searchParams }: { searchParams
   const [orgs, checks, eligible, pullRows, allPulls] = await Promise.all([
     db.organization.findMany({
       orderBy: { createdAt: "asc" },
-      include: { _count: { select: { users: true, programs: true } } },
+      include: { _count: { select: { users: { where: { role: "ADMIN" } }, programs: true } } },
     }),
     db.eligibilityCheck.groupBy({ by: ["programId"], _count: true }),
     db.eligibilityCheck.groupBy({ by: ["programId"], where: { status: "APPROVED" }, _count: true }),

@@ -2,6 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { safeNext } from "@/lib/accounts";
 import { homeFor } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
@@ -11,6 +12,7 @@ import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/
 export async function login(_prev: { error?: string }, formData: FormData): Promise<{ error?: string }> {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
+  const next = safeNext(formData.get("next"));
 
   const h = await headers();
   const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
@@ -20,13 +22,16 @@ export async function login(_prev: { error?: string }, formData: FormData): Prom
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     return { error: "Incorrect email/username or password" };
   }
-  if (!user.active || (user.role === "ADMIN" && !user.organization?.active)) {
+  const orgClosed = user.role !== "SUPERADMIN" && !user.organization?.active;
+  const employeesOff = user.role === "EMPLOYEE" && !user.organization?.employeeLogins;
+  if (!user.active || orgClosed || employeesOff) {
     return { error: "This account is disabled. Contact your administrator." };
   }
 
   await db.adminUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   (await cookies()).set(SESSION_COOKIE, await createSessionToken(user.id, user.sessionVersion), sessionCookieOptions);
-  redirect(homeFor(user.role));
+  if (user.mustChangePassword) redirect(`/staff/password${next ? `?next=${encodeURIComponent(next)}` : ""}`);
+  redirect(next ?? homeFor(user.role));
 }
 
 export async function logout() {

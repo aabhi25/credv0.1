@@ -51,6 +51,10 @@ export default async function PullsPage({ searchParams }: { searchParams: Search
     db.bureauPull.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
   ]);
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const checkerIds = [...new Set(pulls.map((p) => p.checkedById).filter((id): id is string => Boolean(id)))];
+  const checkers = new Map(
+    (await db.adminUser.findMany({ where: { id: { in: checkerIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]),
+  );
   const qs = (overrides: Record<string, string | number | undefined>) => {
     const params = new URLSearchParams();
     const all: Record<string, string | number | undefined> = { ...rangeQuery(range), outcome, ...overrides };
@@ -132,7 +136,10 @@ export default async function PullsPage({ searchParams }: { searchParams: Search
                     <td className="px-4 py-2.5 text-xs text-slate-600">{formatDateTime(p.createdAt)}</td>
                     <td className="px-4 py-2.5">
                       <div className="text-slate-800">{p.programName || "—"}</div>
-                      <div className="text-xs text-slate-500">{SOURCE_LABELS[p.source as PullSource] ?? p.source}</div>
+                      <div className="text-xs text-slate-500">
+                        {SOURCE_LABELS[p.source as PullSource] ?? p.source}
+                        {p.checkedById && ` · by ${checkers.get(p.checkedById) ?? "a removed account"}`}
+                      </div>
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="text-slate-800">{BUREAU_LABELS[p.bureau as BureauCode] ?? p.bureau}</div>

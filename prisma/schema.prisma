@@ -15,6 +15,7 @@ model Organization {
   // Features a superadmin turns on per organization.
   autoDeleteApplicants Boolean @default(false) // applicant details are deleted within 7 days of their check
   adminBureauSwitch    Boolean @default(false) // its admins can switch bureaus on and off from their dashboard
+  employeeLogins       Boolean @default(false) // its admins can add employees who sign in to run checks
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   users     AdminUser[]
@@ -29,9 +30,15 @@ model AdminUser {
   email          String        @unique
   name           String
   passwordHash   String
-  role           String        @default("ADMIN") // SUPERADMIN | ADMIN
+  role           String        @default("ADMIN") // SUPERADMIN | ADMIN | EMPLOYEE
   organizationId String? // null for superadmins
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Employees only: the one program whose link they use, chosen by their admin.
+  programId      String?
+  program        Program?      @relation(fields: [programId], references: [id], onDelete: SetNull)
+  // Set when an admin gives a temporary password; the user must choose their own before going on.
+  mustChangePassword Boolean   @default(false)
+  checks         EligibilityCheck[]
   active         Boolean       @default(true)
   // Bumped on password reset or disable, which signs the user out everywhere.
   sessionVersion Int           @default(0)
@@ -100,10 +107,12 @@ model Program {
   maxAge        Int      @default(60)
   approvedLimit Int      @default(50000)
   active        Boolean  @default(true)
+  employeesOnly Boolean  @default(false) // the link opens only for signed-in employees who have this program
   template      String? // the default program it was created from, e.g. "edtech"
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   checks        EligibilityCheck[]
+  employees     AdminUser[]
 
   @@index([organizationId])
 }
@@ -129,6 +138,8 @@ model EligibilityCheck {
   approvedLimit Int      @default(0)
   latencyMs     Int      @default(0)
   source        String   @default("LINK") // LINK | BULK
+  checkedById   String? // the employee or admin who ran it; null when the applicant used the link themselves
+  checkedBy     AdminUser? @relation(fields: [checkedById], references: [id], onDelete: SetNull)
   createdAt     DateTime @default(now())
 
   @@index([programId, createdAt])
@@ -147,10 +158,13 @@ model BureauPull {
   programId      String? // not a relation, so deleting a program keeps its pulls
   programName    String       @default("")
   outcome        String // REPORT | NO_RECORD | ERROR
+  decision       String? // APPROVED | DECLINED once the program's rules have run
+  checkedById    String? // the employee or admin who ran the check (not a relation, so the log outlives them)
   errorCode      String?
   latencyMs      Int          @default(0)
   createdAt      DateTime     @default(now())
 
   @@index([organizationId, createdAt])
   @@index([createdAt])
+  @@index([checkedById, createdAt])
 }

@@ -15,7 +15,7 @@ export async function GET(req: Request) {
     where: applicantWhere(admin.organizationId, sp),
     orderBy: { createdAt: "desc" },
     take: 50_000,
-    include: { program: { select: { name: true, category: true } } },
+    include: { program: { select: { name: true, category: true } }, checkedBy: { select: { name: true, email: true } } },
   });
 
   const csv = Papa.unparse(
@@ -29,6 +29,7 @@ export async function GET(req: Request) {
       category: safe(c.program.category),
       bureau: c.bureau,
       source: c.source,
+      checked_by: c.checkedBy ? safe(`${c.checkedBy.name} (${c.checkedBy.email})`) : "",
       score: c.score ?? "",
       dti_pct: c.dtiPct ?? "",
       monthly_income: c.monthlyIncome ?? "",

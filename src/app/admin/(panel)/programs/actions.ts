@@ -20,6 +20,7 @@ export async function saveProgram(
     ...Object.fromEntries(formData),
     active: formData.get("active") === "on",
     ignoreGoldLoans: formData.get("ignoreGoldLoans") === "on",
+    employeesOnly: formData.get("employeesOnly") === "on",
   });
   if (!parsed.success) {
     const errors: Record<string, string> = {};

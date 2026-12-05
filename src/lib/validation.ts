@@ -120,6 +120,7 @@ export const programSchema = z
     maxAge: z.coerce.number().int().min(18).max(100),
     approvedLimit: z.coerce.number().int().min(1000).max(100_000_000),
     active: z.boolean(),
+    employeesOnly: z.boolean().default(false),
   })
   .refine((p) => p.maxAge >= p.minAge, { message: "Max age must be at least min age", path: ["maxAge"] });
 

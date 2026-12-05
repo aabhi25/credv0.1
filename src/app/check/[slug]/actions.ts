@@ -1,6 +1,8 @@
 "use server";
 
 import { headers } from "next/headers";
+import { getSessionUser } from "@/lib/auth";
+import { checkAccess } from "@/lib/check-access";
 import { db } from "@/lib/db";
 import { programAvailability, runEligibilityCheck } from "@/lib/eligibility";
 import { rateLimit } from "@/lib/rate-limit";
@@ -37,16 +39,31 @@ export async function checkEligibility(slug: string, _prev: CheckState, formData
   }
   if (!parsed.success || Object.keys(errors).length) return { kind: "invalid", errors, values };
 
-  const h = await headers();
-  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "local";
-  if (!rateLimit(`check:${ip}`, 5, 60_000)) {
-    return { kind: "unavailable", message: "Too many attempts. Please wait a minute and try again." };
+  const access = checkAccess(program, await getSessionUser());
+  if (!access.ok) {
+    return {
+      kind: "unavailable",
+      message: access.reason === "NOT_YOURS" ? "This link isn't set up for your account." : "Please sign in again to use this link.",
+    };
+  }
+  const checker = access.checker;
+  if (checker) {
+    // Employees share office networks, so they're limited per person instead of per address.
+    if (!rateLimit(`check:user:${checker.id}`, 30, 60 * 60_000)) {
+      return { kind: "unavailable", message: "You've run 30 checks in the last hour. Please wait a while and try again." };
+    }
+  } else {
+    const h = await headers();
+    const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "local";
+    if (!rateLimit(`check:${ip}`, 5, 60_000)) {
+      return { kind: "unavailable", message: "Too many attempts. Please wait a minute and try again." };
+    }
   }
 
   if (!(await programAvailability(program)).ok) {
     return { kind: "unavailable", message: "Eligibility checks for this offer aren't available yet. Please try again later." };
   }
 
-  const outcome = await runEligibilityCheck(program, parsed.data, "LINK");
+  const outcome = await runEligibilityCheck(program, parsed.data, "LINK", checker?.id ?? null);
   return { kind: "result", status: outcome.status, approvedLimit: outcome.approvedLimit, name: parsed.data.name, mismatch: outcome.mismatch };
 }

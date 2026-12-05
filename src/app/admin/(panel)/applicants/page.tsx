@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 50;
 
-type SearchParams = Promise<{ program?: string; status?: string; q?: string; page?: string }>;
+type SearchParams = Promise<{ program?: string; status?: string; q?: string; by?: string; page?: string }>;
 
 export default async function ApplicantsPage({ searchParams }: { searchParams: SearchParams }) {
   const { organizationId } = await requireAdmin();
@@ -20,16 +20,17 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
   const page = Math.max(1, Number(sp.page) || 1);
   const where = applicantWhere(organizationId, sp);
 
-  const [org, programs, total, checks, eligibleCount] = await Promise.all([
-    db.organization.findUnique({ where: { id: organizationId }, select: { autoDeleteApplicants: true } }),
+  const [org, programs, people, total, checks, eligibleCount] = await Promise.all([
+    db.organization.findUnique({ where: { id: organizationId }, select: { autoDeleteApplicants: true, employeeLogins: true } }),
     db.program.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.adminUser.findMany({ where: { organizationId, role: "EMPLOYEE" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.eligibilityCheck.count({ where }),
     db.eligibilityCheck.findMany({
       where,
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
-      include: { program: { select: { name: true } } },
+      include: { program: { select: { name: true } }, checkedBy: { select: { name: true } } },
     }),
     db.eligibilityCheck.count({ where: { ...where, status: "APPROVED" } }),
   ]);
@@ -37,7 +38,7 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
 
   const qs = (overrides: Record<string, string | number | undefined>) => {
     const params = new URLSearchParams();
-    for (const [k, v] of Object.entries({ program: sp.program, status: sp.status, q: sp.q, ...overrides })) {
+    for (const [k, v] of Object.entries({ program: sp.program, status: sp.status, q: sp.q, by: sp.by, ...overrides })) {
       if (v !== undefined && v !== "") params.set(k, String(v));
     }
     return params.toString();
@@ -60,6 +61,16 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
               </option>
             ))}
           </select>
+          {(org?.employeeLogins || people.length > 0) && (
+            <select name="by" defaultValue={sp.by ?? ""} className={`${inputClass} sm:w-44`}>
+              <option value="">Anyone</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button className={secondaryLinkClass}>Apply</button>
         </form>
         <a href={`/admin/applicants/export?${qs({ page: undefined })}`} className={secondaryLinkClass}>
@@ -116,7 +127,7 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
                     <td className="px-4 py-3">
                       <div className="text-slate-800">{c.program.name}</div>
                       <div className="text-xs text-slate-500">
-                        {c.bureau} · {c.source === "BULK" ? "Bulk" : "Link"}
+                        {c.bureau} · {c.source === "BULK" ? "Bulk" : c.checkedBy ? `by ${c.checkedBy.name}` : "Link"}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">{c.score ?? "—"}</td>
