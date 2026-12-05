@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireSuperadmin } from "@/lib/auth";
+import { loggedPull } from "@/lib/bureau-pulls";
 import { BureauError, getBureauAdapter } from "@/lib/bureaus";
 import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
 import { BUREAUS, CREDENTIAL_FIELDS, INTEGRATED_BUREAUS, type BureauCode } from "@/lib/bureaus/types";
@@ -308,17 +309,21 @@ export async function runBureauTestEnquiry(
 
   const a = parsed.data;
   try {
-    const report = await getBureauAdapter(code, creds).fetchReport({
-      name: a.name,
-      pan: a.pan,
-      mobile: a.mobile,
-      dob: parseDob(a.dob)!,
-      address: a.address,
-      state: a.state,
-      pincode: a.pincode,
-      inquiryPurpose: INQUIRY_PURPOSES.some((p) => p.code === purpose) ? purpose : "05",
-      reference: `credcap-test-${Date.now()}`,
-    });
+    const adapter = getBureauAdapter(code, creds);
+    // A real pull on the organization's membership, so it's logged like any other.
+    const report = await loggedPull({ organizationId: orgId, bureau: code, endpointUrl: creds.endpointUrl, source: "TEST" }, () =>
+      adapter.fetchReport({
+        name: a.name,
+        pan: a.pan,
+        mobile: a.mobile,
+        dob: parseDob(a.dob)!,
+        address: a.address,
+        state: a.state,
+        pincode: a.pincode,
+        inquiryPurpose: INQUIRY_PURPOSES.some((p) => p.code === purpose) ? purpose : "05",
+        reference: `credcap-test-${Date.now()}`,
+      }),
+    );
     const message = report.hit
       ? `Test enquiry succeeded: report ${report.bureauRef ?? "received"}${report.score !== null ? `, score ${report.score}` : ""}.`
       : "Test enquiry succeeded: Equifax has no credit file for this applicant.";

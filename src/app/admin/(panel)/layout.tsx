@@ -12,6 +12,7 @@ const sections: NavSection[] = [
     items: [
       { href: "/admin/programs", label: "Programs", icon: "programs", color: "violet" },
       { href: "/admin/applicants", label: "Applicants", icon: "applicants", color: "emerald" },
+      { href: "/admin/pulls", label: "Credit pulls", icon: "pulls", color: "amber" },
     ],
   },
   { title: "Settings", items: [{ href: "/admin/bureaus", label: "Bureaus", icon: "bureaus", color: "sky" }] },

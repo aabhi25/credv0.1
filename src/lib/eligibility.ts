@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Program } from "@prisma/client";
 import { BUREAU_LABELS, BureauError, bureauStatus, getBureauAdapter, type BureauCode, type BureauReport } from "./bureaus";
+import { loggedPull } from "./bureau-pulls";
 import { db } from "./db";
 import { hasUsableCredentials, loadBureauCredentials } from "./org-bureaus";
 import { evaluate } from "./rules";
@@ -58,17 +59,28 @@ export async function runEligibilityCheck(
     const availability = await programAvailability(program);
     if (!availability.ok) throw new BureauError(availability.reason);
     const creds = await loadBureauCredentials(program.organizationId, bureau);
-    report = await getBureauAdapter(bureau, creds).fetchReport({
-      name: input.name,
-      pan: input.pan,
-      mobile: input.mobile,
-      dob,
-      address: input.address,
-      state: input.state,
-      pincode: input.pincode,
-      inquiryPurpose: program.inquiryPurpose,
-      reference: randomUUID().replace(/-/g, "").slice(0, 20),
-    });
+    const adapter = getBureauAdapter(bureau, creds);
+    report = await loggedPull(
+      {
+        organizationId: program.organizationId,
+        bureau,
+        endpointUrl: creds!.endpointUrl,
+        source,
+        program: { id: program.id, name: program.name },
+      },
+      () =>
+        adapter.fetchReport({
+          name: input.name,
+          pan: input.pan,
+          mobile: input.mobile,
+          dob,
+          address: input.address,
+          state: input.state,
+          pincode: input.pincode,
+          inquiryPurpose: program.inquiryPurpose,
+          reference: randomUUID().replace(/-/g, "").slice(0, 20),
+        }),
+    );
     if (input.monthlyIncome) dtiPct = Math.round((report.existingEmi / input.monthlyIncome) * 100);
 
     if (!report.hit || report.score === null) {

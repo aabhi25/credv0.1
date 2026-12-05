@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { Activity, AlertTriangle, IndianRupee, Timer, TrendingUp } from "lucide-react";
 import { ApprovalStream } from "@/components/ApprovalStream";
+import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { PullSummary } from "@/components/PullSummary";
 import { StatCard } from "@/components/StatCard";
 import { BureauStatusBadge, Card, CardHeader, PageIntro, Pill } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
+import { pullTotals } from "@/lib/bureau-pulls";
+import { describeRange, parseDateRange, rangeQuery } from "@/lib/date-range";
 import { BUREAU_LABELS, BUREAUS, isIntegrated, type BureauCode } from "@/lib/bureaus";
 import { orgBureauStatuses } from "@/lib/org-bureaus";
 import { db } from "@/lib/db";
@@ -13,9 +17,13 @@ import { BureauSwitches } from "./BureauSwitches";
 
 export const dynamic = "force-dynamic";
 
-export default async function Dashboard() {
+type SearchParams = Promise<{ range?: string; from?: string; to?: string }>;
+
+export default async function Dashboard({ searchParams }: { searchParams: SearchParams }) {
   const { organizationId } = await requireAdmin();
   const scope = { program: { organizationId } };
+  const range = parseDateRange(await searchParams);
+  const pulls = await pullTotals(organizationId, range);
 
   const [org, settings, totals, approved, programs, byProgram, recent] = await Promise.all([
     db.organization.findUnique({ where: { id: organizationId }, select: { autoDeleteApplicants: true, adminBureauSwitch: true } }),
@@ -30,6 +38,8 @@ export default async function Dashboard() {
   const statuses = await orgBureauStatuses(organizationId);
   // Bureaus switched off here are shown on their switch, not as a problem.
   const blocked = programs.filter((p) => p.active && !["READY", "OFF"].includes(statuses[p.bureau as BureauCode]));
+  const usable = settings.filter((s) => isIntegrated(s.bureau as BureauCode));
+  const pullTitle = usable.length === 1 ? `${BUREAU_LABELS[usable[0].bureau as BureauCode]} pulls` : "Credit bureau pulls";
   const switches = org?.adminBureauSwitch
     ? BUREAUS.filter((code) => isIntegrated(code))
         .map((code) => ({ code, setting: settings.find((s) => s.bureau === code) }))
@@ -92,6 +102,25 @@ export default async function Dashboard() {
           icon={Timer}
         />
       </div>
+
+      <Card id="pulls" className="scroll-mt-20">
+        <CardHeader
+          title={pullTitle}
+          subtitle="Every credit report requested, kept even when applicant details are deleted"
+          action={
+            <Link
+              href={`/admin/pulls?${new URLSearchParams(rangeQuery(range))}`}
+              className="shrink-0 text-sm font-medium text-navy-700 hover:text-navy-900"
+            >
+              View log →
+            </Link>
+          }
+        />
+        <div className="space-y-3 px-5 py-4">
+          <DateRangeFilter range={range} anchor="pulls" />
+          <PullSummary totals={pulls} label={describeRange(range)} />
+        </div>
+      </Card>
 
       <Card>
         <CardHeader

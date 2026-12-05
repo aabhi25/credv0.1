@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { Building2, LogIn } from "lucide-react";
+import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { PullSummary } from "@/components/PullSummary";
 import { ActiveBadge, Card, CardHeader, PageIntro } from "@/components/ui";
 import { requireSuperadmin } from "@/lib/auth";
+import { pullTotals } from "@/lib/bureau-pulls";
+import { createdIn, describeRange, parseDateRange } from "@/lib/date-range";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { viewOrganization } from "../view-as";
@@ -9,16 +13,24 @@ import { NewOrganizationButton } from "./forms";
 
 export const dynamic = "force-dynamic";
 
-export default async function OrganizationsPage() {
+type SearchParams = Promise<{ range?: string; from?: string; to?: string }>;
+
+export default async function OrganizationsPage({ searchParams }: { searchParams: SearchParams }) {
   await requireSuperadmin();
-  const [orgs, checks, eligible] = await Promise.all([
+  const range = parseDateRange(await searchParams);
+  const [orgs, checks, eligible, pullRows, allPulls] = await Promise.all([
     db.organization.findMany({
       orderBy: { createdAt: "asc" },
       include: { _count: { select: { users: true, programs: true } } },
     }),
     db.eligibilityCheck.groupBy({ by: ["programId"], _count: true }),
     db.eligibilityCheck.groupBy({ by: ["programId"], where: { status: "APPROVED" }, _count: true }),
+    db.bureauPull.groupBy({ by: ["organizationId", "outcome"], where: createdIn(range), _count: true }),
+    pullTotals(null, range),
   ]);
+  const pullsFor = (orgId: string, outcome?: string) =>
+    pullRows.filter((r) => r.organizationId === orgId && (!outcome || r.outcome === outcome)).reduce((s, r) => s + r._count, 0);
+  const pulling = orgs.filter((o) => pullsFor(o.id) > 0);
   const programOrg = new Map(
     (await db.program.findMany({ select: { id: true, organizationId: true } })).map((p) => [p.id, p.organizationId]),
   );
@@ -71,6 +83,44 @@ export default async function OrganizationsPage() {
               ))}
             </ul>
           )}
+      </Card>
+
+      <Card id="pulls" className="scroll-mt-20 overflow-hidden">
+        <CardHeader title="Credit pulls" subtitle="Credit reports requested on each organization's bureau membership, including your tests" />
+        <div className="space-y-3 px-5 py-4">
+          <DateRangeFilter range={range} anchor="pulls" />
+          <PullSummary totals={allPulls} label={describeRange(range)} />
+        </div>
+        {pulling.length > 0 && (
+          <div className="overflow-x-auto border-t border-slate-100">
+            <table className="w-full text-sm">
+              <thead className="border-b border-slate-100 text-left text-xs text-slate-500">
+                <tr>
+                  <th className="px-5 py-2.5 font-medium">Organization</th>
+                  <th className="px-5 py-2.5 text-right font-medium">Pulls</th>
+                  <th className="px-5 py-2.5 text-right font-medium">Report received</th>
+                  <th className="px-5 py-2.5 text-right font-medium">No credit file</th>
+                  <th className="px-5 py-2.5 text-right font-medium">Errors</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pulling.map((org) => (
+                  <tr key={org.id}>
+                    <td className="px-5 py-2.5">
+                      <Link href={`/superadmin/organizations/${org.id}`} className="font-medium text-navy-900 hover:underline">
+                        {org.name}
+                      </Link>
+                    </td>
+                    <td className="px-5 py-2.5 text-right font-semibold tabular-nums">{pullsFor(org.id)}</td>
+                    <td className="px-5 py-2.5 text-right tabular-nums">{pullsFor(org.id, "REPORT")}</td>
+                    <td className="px-5 py-2.5 text-right tabular-nums">{pullsFor(org.id, "NO_RECORD")}</td>
+                    <td className="px-5 py-2.5 text-right tabular-nums">{pullsFor(org.id, "ERROR")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );

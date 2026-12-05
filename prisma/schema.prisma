@@ -21,6 +21,7 @@ model Organization {
   programs  Program[]
   bureaus   BureauSetting[]
   bureauCredentials BureauCredential[]
+  bureauPulls       BureauPull[]
 }
 
 model AdminUser {
@@ -132,4 +133,24 @@ model EligibilityCheck {
 
   @@index([programId, createdAt])
   @@index([status])
+}
+
+// One report request sent to a credit bureau. It holds no applicant details, so it's kept even when
+// applicants are auto-deleted.
+model BureauPull {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bureau         String
+  environment    String       @default("") // sandbox | uat | production, or the API host if unrecognised
+  source         String // LINK | BULK | TEST (a superadmin's test enquiry)
+  programId      String? // not a relation, so deleting a program keeps its pulls
+  programName    String       @default("")
+  outcome        String // REPORT | NO_RECORD | ERROR
+  errorCode      String?
+  latencyMs      Int          @default(0)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
 }
