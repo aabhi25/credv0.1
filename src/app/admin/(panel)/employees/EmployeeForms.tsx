@@ -1,13 +1,14 @@
 "use client";
 
 import { useActionState, useEffect, useState, useTransition, type FormEvent } from "react";
-import { KeyRound, Pencil, UserPlus } from "lucide-react";
+import { KeyRound, Pencil, Trash2, UserPlus } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Modal";
 import { PasswordInput } from "@/components/PasswordInput";
 import { Button, Field, inputClass } from "@/components/ui";
 import {
   createEmployee,
+  deleteEmployee,
   resetEmployeePassword,
   setEmployeeActive,
   updateEmployee,
@@ -160,7 +161,16 @@ function ResetPasswordForm({ employee, onDone }: { employee: EmployeeData; onDon
 }
 
 /** Edit, reset password and disable buttons for one employee. */
-export function EmployeeActions({ employee, programs }: { employee: EmployeeData; programs: ProgramOption[] }) {
+export function EmployeeActions({
+  employee,
+  programs,
+  canDelete,
+}: {
+  employee: EmployeeData;
+  programs: ProgramOption[];
+  /** Only someone who has never run a check can be deleted. */
+  canDelete: boolean;
+}) {
   const [open, setOpen] = useState<"edit" | "password" | null>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -181,9 +191,20 @@ export function EmployeeActions({ employee, programs }: { employee: EmployeeData
     startTransition(async () => setError((await setEmployeeActive(employee.id, !employee.active)).error ?? null));
   };
 
-  const button = "inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium";
+  const remove = async () => {
+    const ok = await confirm({
+      title: `Delete ${employee.name}?`,
+      message: `Their account (${employee.email}) is removed for good and can't be recovered. They haven't run any checks, so no records are lost.`,
+      confirmLabel: "Delete employee",
+      tone: "danger",
+    });
+    if (!ok) return;
+    startTransition(async () => setError((await deleteEmployee(employee.id)).error ?? null));
+  };
+
+  const button = "inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium";
   return (
-    <div className="flex items-center justify-end gap-1">
+    <div className="-ml-1.5 mt-1 flex flex-wrap items-center gap-0.5">
       <button type="button" onClick={() => setOpen("edit")} className={`${button} text-slate-700 hover:bg-slate-100`}>
         <Pencil className="h-3.5 w-3.5" /> Edit
       </button>
@@ -203,6 +224,17 @@ export function EmployeeActions({ employee, programs }: { employee: EmployeeData
       >
         {pending ? "Updating…" : employee.active ? "Disable" : "Enable"}
       </button>
+      {canDelete && (
+        <button
+          type="button"
+          onClick={remove}
+          disabled={pending}
+          title="Delete (only possible before they run any checks)"
+          className={`${button} text-rose-700 hover:bg-rose-50 disabled:opacity-50`}
+        >
+          <Trash2 className="h-3.5 w-3.5" /> Delete
+        </button>
+      )}
       {error && <span className="text-xs text-rose-600">{error}</span>}
       {open === "edit" && (
         <Modal title={`Edit ${employee.name}`} description="Change their name, sign-in ID or program." onClose={() => setOpen(null)}>

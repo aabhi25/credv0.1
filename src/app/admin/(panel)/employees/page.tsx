@@ -4,6 +4,7 @@ import { ActiveBadge, Card, CardHeader, PageIntro } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { createdIn, describeRange, parseDateRange } from "@/lib/date-range";
 import { db } from "@/lib/db";
+import { hasRunChecks } from "@/lib/employees";
 import { formatDateTime } from "@/lib/format";
 import { getBaseUrl } from "@/lib/url";
 import { AddEmployeeButton, EmployeeActions } from "./EmployeeForms";
@@ -45,6 +46,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
   const count = (id: string, match: (r: (typeof rows)[number]) => boolean = () => true) =>
     rows.filter((r) => r.checkedById === id && match(r)).reduce((s, r) => s + r._count, 0);
   const programById = new Map(programs.map((p) => [p.id, p]));
+  const checked = await hasRunChecks(employees.map((e) => e.id));
   const total = rows.reduce((s, r) => s + r._count, 0);
 
   return (
@@ -73,9 +75,6 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
                   <th className="px-3 py-2.5 text-right font-medium">Eligible</th>
                   <th className="px-3 py-2.5 text-right font-medium">Not eligible</th>
                   <th className="px-3 py-2.5 text-right font-medium">Errors</th>
-                  <th className="px-5 py-2.5 font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -94,6 +93,11 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
                         <div className="text-xs text-slate-500">
                           {e.email} · {e.lastLoginAt ? `last sign-in ${formatDateTime(e.lastLoginAt)}` : "never signed in"}
                         </div>
+                        <EmployeeActions
+                          employee={{ id: e.id, name: e.name, email: e.email, active: e.active, programId: e.programId }}
+                          programs={programs}
+                          canDelete={!checked.has(e.id)}
+                        />
                       </td>
                       <td className="px-5 py-3">
                         {program ? (
@@ -115,12 +119,6 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
                       <td className="px-3 py-3 text-right tabular-nums text-emerald-700">{count(e.id, (r) => r.decision === "APPROVED")}</td>
                       <td className="px-3 py-3 text-right tabular-nums">{count(e.id, (r) => r.decision === "DECLINED")}</td>
                       <td className="px-3 py-3 text-right tabular-nums">{count(e.id, (r) => r.outcome === "ERROR")}</td>
-                      <td className="py-2 pl-2 pr-4">
-                        <EmployeeActions
-                          employee={{ id: e.id, name: e.name, email: e.email, active: e.active, programId: e.programId }}
-                          programs={programs}
-                        />
-                      </td>
                     </tr>
                   );
                 })}

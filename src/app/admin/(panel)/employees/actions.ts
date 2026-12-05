@@ -5,6 +5,7 @@ import { z } from "zod";
 import { fieldErrors, loginIdSchema, loginIdTaken, nameSchema, passwordSchema } from "@/lib/accounts";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { hasRunChecks } from "@/lib/employees";
 import { hashPassword } from "@/lib/password";
 
 export type EmployeeFormState = { errors?: Record<string, string>; ok?: string };
@@ -99,6 +100,20 @@ export async function setEmployeeActive(id: string, active: boolean): Promise<{ 
   if (!organizationId) return { error: NOT_ON.errors.form };
   if (!(await ownEmployee(organizationId, id))) return { error: "Employee not found" };
   await db.adminUser.update({ where: { id }, data: { active, ...(!active && { sessionVersion: { increment: 1 } }) } });
+  refresh();
+  return {};
+}
+
+/**
+ * Deletes an employee who has never run a check. Anyone who has stays, so their checks keep
+ * their name; disable them instead.
+ */
+export async function deleteEmployee(id: string): Promise<{ error?: string }> {
+  const organizationId = await organizationWithEmployees();
+  if (!organizationId) return { error: NOT_ON.errors.form };
+  if (!(await ownEmployee(organizationId, id))) return { error: "Employee not found" };
+  if ((await hasRunChecks([id])).size) return { error: "They've run checks, so they can't be deleted. Disable them instead." };
+  await db.adminUser.delete({ where: { id } });
   refresh();
   return {};
 }
