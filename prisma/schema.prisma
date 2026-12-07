@@ -33,9 +33,12 @@ model AdminUser {
   role           String        @default("ADMIN") // SUPERADMIN | ADMIN | EMPLOYEE
   organizationId String? // null for superadmins
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  // Employees only: the one program whose link they use, chosen by their admin.
+  // Employees only: the programs whose links they can use, chosen by their admin.
+  programs       Program[]     @relation("EmployeePrograms")
+  // From when employees had one program. The server moves it into `programs` when it starts; kept so
+  // updating the database never has to drop a column.
   programId      String?
-  program        Program?      @relation(fields: [programId], references: [id], onDelete: SetNull)
+  legacyProgram  Program?      @relation("LegacyEmployeeProgram", fields: [programId], references: [id], onDelete: SetNull)
   // Set when an admin gives a temporary password; the user must choose their own before going on.
   mustChangePassword Boolean   @default(false)
   checks         EligibilityCheck[]
@@ -112,7 +115,8 @@ model Program {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   checks        EligibilityCheck[]
-  employees     AdminUser[]
+  employees     AdminUser[] @relation("EmployeePrograms")
+  legacyEmployees AdminUser[] @relation("LegacyEmployeeProgram")
 
   @@index([organizationId])
 }

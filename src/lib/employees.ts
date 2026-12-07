@@ -8,3 +8,19 @@ export async function hasRunChecks(ids: string[]): Promise<Set<string>> {
   ]);
   return new Set([...pulls, ...checks].map((r) => r.checkedById).filter((id): id is string => Boolean(id)));
 }
+
+/**
+ * Moves each employee's single program, from before they could have several, into their programs.
+ * Runs when the server starts; does nothing once every employee has been moved.
+ */
+export async function moveLegacyPrograms(): Promise<number> {
+  const legacy = await db.adminUser.findMany({ where: { programId: { not: null } }, select: { id: true, programId: true } });
+  for (const user of legacy) {
+    await db.adminUser.update({
+      where: { id: user.id },
+      data: { programs: { connect: { id: user.programId! } }, programId: null },
+    });
+  }
+  if (legacy.length) console.log(`[employees] Moved ${legacy.length} employee(s) to having a list of programs`);
+  return legacy.length;
+}

@@ -20,7 +20,7 @@ export async function getSessionUser() {
       active: true,
       sessionVersion: true,
       organizationId: true,
-      programId: true,
+      programs: { select: { id: true } },
       mustChangePassword: true,
       organization: { select: { id: true, name: true, active: true, employeeLogins: true } },
     },
@@ -29,8 +29,14 @@ export async function getSessionUser() {
   if (user.role !== "SUPERADMIN" && !user.organization?.active) return null;
   // Employees can only sign in while their organization has employee logins turned on.
   if (user.role === "EMPLOYEE" && !user.organization?.employeeLogins) return null;
-  // Only superadmins can view an organization as its admin.
-  return { ...user, viewingOrganizationId: user.role === "SUPERADMIN" ? (session.org ?? null) : null };
+  const { programs, ...rest } = user;
+  return {
+    ...rest,
+    /** Employees only: the programs whose links they can use. */
+    programIds: programs.map((p) => p.id),
+    // Only superadmins can view an organization as its admin.
+    viewingOrganizationId: user.role === "SUPERADMIN" ? (session.org ?? null) : null,
+  };
 }
 
 export function homeFor(role: string) {

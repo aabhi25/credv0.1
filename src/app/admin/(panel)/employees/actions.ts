@@ -23,12 +23,15 @@ async function ownEmployee(organizationId: string, id: string) {
   return db.adminUser.findFirst({ where: { id, organizationId, role: "EMPLOYEE" } });
 }
 
-const programId = z.string({ error: "Choose a program" }).min(1, "Choose a program");
-
-async function programError(organizationId: string, id: string) {
-  const program = await db.program.findFirst({ where: { id, organizationId }, select: { id: true } });
-  return program ? null : "Choose a program";
+/** The programs ticked in the form, if there's at least one and they all belong to this organization. */
+async function chosenPrograms(organizationId: string, formData: FormData): Promise<string[] | null> {
+  const ids = [...new Set(formData.getAll("programIds").map(String).filter(Boolean))];
+  if (ids.length === 0) return null;
+  const found = await db.program.count({ where: { id: { in: ids }, organizationId } });
+  return found === ids.length ? ids : null;
 }
+
+const CHOOSE = "Choose at least one program";
 
 function refresh() {
   revalidatePath("/admin", "layout");
@@ -37,13 +40,12 @@ function refresh() {
 export async function createEmployee(_prev: EmployeeFormState, formData: FormData): Promise<EmployeeFormState> {
   const organizationId = await organizationWithEmployees();
   if (!organizationId) return NOT_ON;
-  const parsed = z
-    .object({ name: nameSchema, email: loginIdSchema, password: passwordSchema, programId })
-    .safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { errors: fieldErrors(parsed.error) };
+  const parsed = z.object({ name: nameSchema, email: loginIdSchema, password: passwordSchema }).safeParse(Object.fromEntries(formData));
+  const programIds = await chosenPrograms(organizationId, formData);
+  if (!parsed.success || !programIds) {
+    return { errors: { ...(parsed.success ? {} : fieldErrors(parsed.error)), ...(!programIds && { programIds: CHOOSE }) } };
+  }
   const d = parsed.data;
-  const badProgram = await programError(organizationId, d.programId);
-  if (badProgram) return { errors: { programId: badProgram } };
   if (await loginIdTaken(d.email)) return { errors: { email: "This email or username is already in use" } };
 
   await db.adminUser.create({
@@ -53,7 +55,7 @@ export async function createEmployee(_prev: EmployeeFormState, formData: FormDat
       passwordHash: await hashPassword(d.password),
       role: "EMPLOYEE",
       organizationId,
-      programId: d.programId,
+      programs: { connect: programIds.map((id) => ({ id })) },
       mustChangePassword: true,
     },
   });
@@ -61,19 +63,23 @@ export async function createEmployee(_prev: EmployeeFormState, formData: FormDat
   return { ok: `Account created for ${d.email}` };
 }
 
-/** Name, sign-in ID and program. A new program applies from their next check. */
+/** Name, sign-in ID and programs. Changes apply from their next check. */
 export async function updateEmployee(id: string, _prev: EmployeeFormState, formData: FormData): Promise<EmployeeFormState> {
   const organizationId = await organizationWithEmployees();
   if (!organizationId) return NOT_ON;
   if (!(await ownEmployee(organizationId, id))) return { errors: { form: "Employee not found" } };
-  const parsed = z.object({ name: nameSchema, email: loginIdSchema, programId }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { errors: fieldErrors(parsed.error) };
+  const parsed = z.object({ name: nameSchema, email: loginIdSchema }).safeParse(Object.fromEntries(formData));
+  const programIds = await chosenPrograms(organizationId, formData);
+  if (!parsed.success || !programIds) {
+    return { errors: { ...(parsed.success ? {} : fieldErrors(parsed.error)), ...(!programIds && { programIds: CHOOSE }) } };
+  }
   const d = parsed.data;
-  const badProgram = await programError(organizationId, d.programId);
-  if (badProgram) return { errors: { programId: badProgram } };
   if (await loginIdTaken(d.email, id)) return { errors: { email: "This email or username is already in use" } };
 
-  await db.adminUser.update({ where: { id }, data: { name: d.name, email: d.email, programId: d.programId } });
+  await db.adminUser.update({
+    where: { id },
+    data: { name: d.name, email: d.email, programs: { set: programIds.map((programId) => ({ id: programId })) }, programId: null },
+  });
   refresh();
   return { ok: "Saved" };
 }

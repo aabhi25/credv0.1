@@ -35,7 +35,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
     enabledBureaus(organizationId),
     orgBureauStatuses(organizationId),
     db.program.findMany({ where: { organizationId }, select: { category: true }, distinct: ["category"] }),
-    db.adminUser.count({ where: { organizationId, role: "EMPLOYEE", active: true, programId: id } }),
+    db.adminUser.count({ where: { organizationId, role: "EMPLOYEE", active: true, programs: { some: { id } } } }),
   ]);
   const blockedReason = availability.ok ? null : availability.reason;
 

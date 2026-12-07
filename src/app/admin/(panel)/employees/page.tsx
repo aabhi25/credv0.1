@@ -29,7 +29,11 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
 
   const range = parseDateRange(await searchParams);
   const [employees, programs, baseUrl] = await Promise.all([
-    db.adminUser.findMany({ where: { organizationId, role: "EMPLOYEE" }, orderBy: { name: "asc" } }),
+    db.adminUser.findMany({
+      where: { organizationId, role: "EMPLOYEE" },
+      orderBy: { name: "asc" },
+      include: { programs: { select: { id: true }, orderBy: { name: "asc" } } },
+    }),
     db.program.findMany({
       where: { organizationId },
       select: { id: true, name: true, active: true, employeesOnly: true },
@@ -54,7 +58,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
       <PageIntro actions={<AddEmployeeButton programs={programs} />}>
         People such as salespeople who sign in at{" "}
         <span className="font-medium text-slate-700">{baseUrl.replace(/^https?:\/\//, "")}/login</span> and run checks for
-        customers on the one program you choose for them.
+        customers on the programs you choose for them.
       </PageIntro>
 
       <Card className="overflow-hidden">
@@ -79,7 +83,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {employees.map((e) => {
-                  const program = e.programId ? programById.get(e.programId) : undefined;
+                  const mine = e.programs.map((p) => programById.get(p.id)).filter((p) => p !== undefined);
                   return (
                     <tr key={e.id} className={`align-top hover:bg-slate-50/60 ${e.active ? "" : "text-slate-400"}`}>
                       <td className="px-5 py-3">
@@ -94,25 +98,31 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
                           {e.email} · {e.lastLoginAt ? `last sign-in ${formatDateTime(e.lastLoginAt)}` : "never signed in"}
                         </div>
                         <EmployeeActions
-                          employee={{ id: e.id, name: e.name, email: e.email, active: e.active, programId: e.programId }}
+                          employee={{ id: e.id, name: e.name, email: e.email, active: e.active, programIds: mine.map((p) => p.id) }}
                           programs={programs}
                           canDelete={!checked.has(e.id)}
                         />
                       </td>
                       <td className="px-5 py-3">
-                        {program ? (
-                          <>
-                            <div className="text-slate-800">
-                              {program.name}
-                              {!program.active && <span className="text-xs text-amber-700"> · paused</span>}
-                            </div>
-                            <div className={`flex items-center gap-1 text-xs ${program.employeesOnly ? "text-emerald-700" : "text-amber-700"}`}>
-                              {program.employeesOnly && <Lock className="h-3 w-3" />}
-                              {program.employeesOnly ? "Link for employees only" : "Link open to anyone"}
-                            </div>
-                          </>
+                        {mine.length ? (
+                          <ul className="space-y-1">
+                            {mine.map((program) => (
+                              <li key={program.id}>
+                                <div className="text-slate-800">
+                                  {program.name}
+                                  {!program.active && <span className="text-xs text-amber-700"> · paused</span>}
+                                </div>
+                                <div
+                                  className={`flex items-center gap-1 text-xs ${program.employeesOnly ? "text-emerald-700" : "text-amber-700"}`}
+                                >
+                                  {program.employeesOnly && <Lock className="h-3 w-3" />}
+                                  {program.employeesOnly ? "Link for employees only" : "Link open to anyone"}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
                         ) : (
-                          <span className="text-xs text-amber-700">No program: choose one with Edit</span>
+                          <span className="text-xs text-amber-700">No programs: choose some with Edit</span>
                         )}
                       </td>
                       <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900">{count(e.id)}</td>

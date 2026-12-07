@@ -12,8 +12,8 @@ export type CheckAccess =
 
 /**
  * Who may run checks on a program's link. Links are open to anyone unless the program is limited to
- * employees; then only employees whose program it is (and the organization's own admins) can use it.
- * Checks by an employee on their own program are credited to them.
+ * employees; then only employees who have been given the program (and the organization's own admins)
+ * can use it. Checks by an employee on one of their programs are credited to them.
  */
 export function checkAccess(
   program: Pick<Program, "id" | "organizationId" | "employeesOnly">,
@@ -24,7 +24,7 @@ export function checkAccess(
   );
   const employee = inOrg && user?.role === "EMPLOYEE" ? user : null;
   if (employee?.mustChangePassword) return { ok: false, reason: "CHANGE_PASSWORD" };
-  const mine = employee && employee.programId === program.id ? employee : null;
+  const mine = employee && employee.programIds.includes(program.id) ? employee : null;
 
   if (!program.employeesOnly) return { ok: true, checker: mine && { id: mine.id, name: mine.name } };
   const allowed = mine ?? (inOrg && user?.role !== "EMPLOYEE" ? user : null);

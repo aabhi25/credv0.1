@@ -28,7 +28,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function CheckPage({ params }: Props) {
   const program = await getProgram((await params).slug);
   if (!program) notFound();
-  const access = checkAccess(program, await getSessionUser());
+  const user = await getSessionUser();
+  const access = checkAccess(program, user);
+  const severalPrograms = user?.role === "EMPLOYEE" && user.programIds.length > 1;
   if (!access.ok && access.reason === "SIGN_IN") redirect(`/admin/login?next=/check/${program.slug}`);
   if (!access.ok && access.reason === "CHANGE_PASSWORD") redirect(`/staff/password?next=/check/${program.slug}`);
   const checker = access.ok ? access.checker : null;
@@ -66,6 +68,11 @@ export default async function CheckPage({ params }: Props) {
               </span>
             </span>
             <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs text-navy-100 sm:flex-row sm:items-center sm:gap-3">
+              {severalPrograms && (
+                <Link href="/staff?all=1" className="hover:text-white">
+                  My programs
+                </Link>
+              )}
               <Link href={`/staff/password?next=/check/${program.slug}`} className="hover:text-white">
                 Change password
               </Link>
@@ -85,11 +92,11 @@ export default async function CheckPage({ params }: Props) {
               </div>
               <h2 className="mt-4 text-lg font-semibold text-navy-900">This link isn&apos;t for your account</h2>
               <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500">
-                Your admin has given you a different program. Open your own link, or ask your admin to change your program.
+                Your admin hasn&apos;t given you this program. Open one of your own programs, or ask your admin to add this one.
               </p>
               <div className="mt-5 flex justify-center gap-3 text-sm">
-                <Link href="/staff" className="font-medium text-navy-700 hover:text-navy-900">
-                  Go to my program
+                <Link href="/staff?all=1" className="font-medium text-navy-700 hover:text-navy-900">
+                  Go to my programs
                 </Link>
                 <form action={logout}>
                   <button className="font-medium text-slate-500 hover:text-navy-900">Sign out</button>

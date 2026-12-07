@@ -841,7 +841,7 @@ export function OrganizationFeatures({
       on: employeeLogins,
       title: "Employee logins",
       description:
-        "Its admins can add employees, such as salespeople, who sign in to run checks on the one program chosen for them, and limit program links to those employees.",
+        "Its admins can add employees, such as salespeople, who sign in to run checks on the programs chosen for them, and limit program links to those employees.",
     },
   ];
 

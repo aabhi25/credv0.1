@@ -9,7 +9,7 @@ const user = (over: Record<string, unknown>) =>
     name: "Ravi",
     role: "EMPLOYEE",
     organizationId: "org1",
-    programId: "p1",
+    programIds: ["p1"],
     mustChangePassword: false,
     viewingOrganizationId: null,
     ...over,
@@ -18,21 +18,27 @@ const user = (over: Record<string, unknown>) =>
 test("open links work for anyone, and credit only the employee whose program it is", () => {
   assert.deepEqual(checkAccess(program(false), null), { ok: true, checker: null });
   assert.deepEqual(checkAccess(program(false), user({})), { ok: true, checker: { id: "u1", name: "Ravi" } });
-  assert.deepEqual(checkAccess(program(false), user({ programId: "p2" })), { ok: true, checker: null });
-  assert.deepEqual(checkAccess(program(false), user({ role: "ADMIN", programId: null })), { ok: true, checker: null });
+  assert.deepEqual(checkAccess(program(false), user({ programIds: ["p2"] })), { ok: true, checker: null });
+  assert.deepEqual(checkAccess(program(false), user({ role: "ADMIN", programIds: [] })), { ok: true, checker: null });
 });
 
 test("employee-only links open just for that program's employees and the organization's admins", () => {
   assert.deepEqual(checkAccess(program(true), null), { ok: false, reason: "SIGN_IN" });
   assert.deepEqual(checkAccess(program(true), user({})), { ok: true, checker: { id: "u1", name: "Ravi" } });
-  assert.deepEqual(checkAccess(program(true), user({ programId: "p2" })), { ok: false, reason: "NOT_YOURS" });
-  assert.deepEqual(checkAccess(program(true), user({ programId: null })), { ok: false, reason: "NOT_YOURS" });
+  assert.deepEqual(checkAccess(program(true), user({ programIds: ["p2"] })), { ok: false, reason: "NOT_YOURS" });
+  assert.deepEqual(checkAccess(program(true), user({ programIds: [] })), { ok: false, reason: "NOT_YOURS" });
   assert.deepEqual(checkAccess(program(true), user({ organizationId: "org2" })), { ok: false, reason: "NOT_YOURS" });
-  assert.equal(checkAccess(program(true), user({ role: "ADMIN", programId: null })).ok, true);
+  assert.equal(checkAccess(program(true), user({ role: "ADMIN", programIds: [] })).ok, true);
   assert.equal(checkAccess(program(true), user({ role: "ADMIN", organizationId: "org2" })).ok, false);
-  const viewing = user({ role: "SUPERADMIN", organizationId: null, programId: null, viewingOrganizationId: "org1" });
+  const viewing = user({ role: "SUPERADMIN", organizationId: null, programIds: [], viewingOrganizationId: "org1" });
   assert.equal(checkAccess(program(true), viewing).ok, true);
-  assert.equal(checkAccess(program(true), user({ role: "SUPERADMIN", organizationId: null, programId: null })).ok, false);
+  assert.equal(checkAccess(program(true), user({ role: "SUPERADMIN", organizationId: null, programIds: [] })).ok, false);
+});
+
+test("an employee with several programs can use each of them", () => {
+  const several = user({ programIds: ["p0", "p1", "p3"] });
+  assert.deepEqual(checkAccess(program(true), several), { ok: true, checker: { id: "u1", name: "Ravi" } });
+  assert.deepEqual(checkAccess({ id: "p2", organizationId: "org1", employeesOnly: true }, several), { ok: false, reason: "NOT_YOURS" });
 });
 
 test("an employee still on a temporary password must change it first", () => {

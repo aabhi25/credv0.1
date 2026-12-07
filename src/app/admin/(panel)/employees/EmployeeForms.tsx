@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState, useTransition, type FormEvent } from "react";
-import { KeyRound, Pencil, Trash2, UserPlus } from "lucide-react";
+import { KeyRound, Lock, Pencil, Trash2, UserPlus } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Modal";
 import { PasswordInput } from "@/components/PasswordInput";
@@ -16,7 +16,7 @@ import {
 } from "./actions";
 
 export type ProgramOption = { id: string; name: string; active: boolean; employeesOnly: boolean };
-export type EmployeeData = { id: string; name: string; email: string; active: boolean; programId: string | null };
+export type EmployeeData = { id: string; name: string; email: string; active: boolean; programIds: string[] };
 
 /** Submits without React's automatic form reset, so typed values survive validation errors. */
 function useSubmit(action: (fd: FormData) => void) {
@@ -53,22 +53,34 @@ function FormError({ state }: { state: EmployeeFormState }) {
   ) : null;
 }
 
-/** The program dropdown: the one link this employee can use. */
-function ProgramSelect({ programs, value, error }: { programs: ProgramOption[]; value?: string | null; error?: string }) {
+/** Tick boxes for the programs whose links this employee can use. */
+function ProgramPicker({ programs, value = [], error }: { programs: ProgramOption[]; value?: string[]; error?: string }) {
   return (
-    <Field label="Program" error={error} hint="The only eligibility link this employee can use">
-      <select name="programId" defaultValue={value ?? ""} className={inputClass}>
-        <option value="" disabled>
-          Choose a program
-        </option>
+    <fieldset>
+      <legend className="mb-1 block text-[13px] font-medium text-slate-700">Programs</legend>
+      <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-300">
         {programs.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-            {!p.active ? " (paused)" : ""}
-          </option>
+          <label key={p.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-slate-50">
+            <input
+              type="checkbox"
+              name="programIds"
+              value={p.id}
+              defaultChecked={value.includes(p.id)}
+              className="h-4 w-4 rounded border-slate-300 accent-navy-900"
+            />
+            <span className="flex-1 text-slate-800">{p.name}</span>
+            {!p.active && <span className="text-xs text-amber-700">paused</span>}
+            {p.employeesOnly && <Lock className="h-3.5 w-3.5 text-slate-400" aria-label="Employees only" />}
+          </label>
         ))}
-      </select>
-    </Field>
+        {programs.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">Create a program first.</p>}
+      </div>
+      {error ? (
+        <span className="mt-1 block text-xs text-rose-600">{error}</span>
+      ) : (
+        <span className="mt-1 block text-xs text-slate-500">The eligibility links this employee can use. Tick one or more.</span>
+      )}
+    </fieldset>
   );
 }
 
@@ -114,7 +126,7 @@ function AddEmployeeForm({ programs, onDone }: { programs: ProgramOption[]; onDo
         hint="At least 8 characters. Share it with them securely; they'll choose their own when they first sign in."
         error={e.password}
       />
-      <ProgramSelect programs={programs} error={e.programId} />
+      <ProgramPicker programs={programs} error={e.programIds} />
       <Actions onCancel={onDone} pending={pending} label="Add employee" />
     </form>
   );
@@ -136,7 +148,7 @@ function EditEmployeeForm({ employee, programs, onDone }: { employee: EmployeeDa
           <input name="email" type="text" defaultValue={employee.email} autoComplete="off" autoCapitalize="none" className={inputClass} />
         </Field>
       </div>
-      <ProgramSelect programs={programs} value={employee.programId} error={e.programId} />
+      <ProgramPicker programs={programs} value={employee.programIds} error={e.programIds} />
       <Actions onCancel={onDone} pending={pending} label="Save changes" />
     </form>
   );
@@ -237,7 +249,7 @@ export function EmployeeActions({
       )}
       {error && <span className="text-xs text-rose-600">{error}</span>}
       {open === "edit" && (
-        <Modal title={`Edit ${employee.name}`} description="Change their name, sign-in ID or program." onClose={() => setOpen(null)}>
+        <Modal title={`Edit ${employee.name}`} description="Change their name, sign-in ID or programs." onClose={() => setOpen(null)}>
           <EditEmployeeForm employee={employee} programs={programs} onDone={() => setOpen(null)} />
         </Modal>
       )}
