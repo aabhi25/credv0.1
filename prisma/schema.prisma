@@ -13,7 +13,13 @@ model Organization {
   name      String
   active    Boolean         @default(true)
   // Features a superadmin turns on per organization.
-  autoDeleteApplicants Boolean @default(false) // applicant details are deleted within 7 days of their check
+  // Applicant details are deleted this many days after their check; null keeps them. Set by a
+  // superadmin or the organization's own admins.
+  retentionDays        Int?
+  retentionChangedAt   DateTime?
+  retentionChangedBy   String? // email of whoever last changed it
+  // From when deletion was fixed at 7 days; the server turns it into retentionDays when it starts.
+  autoDeleteApplicants Boolean @default(false)
   adminBureauSwitch    Boolean @default(false) // its admins can switch bureaus on and off from their dashboard
   employeeLogins       Boolean @default(false) // its admins can add employees who sign in to run checks
   createdAt DateTime        @default(now())

@@ -12,7 +12,7 @@ import { BUREAU_LABELS, BUREAUS, isIntegrated, type BureauCode } from "@/lib/bur
 import { orgBureauStatuses } from "@/lib/org-bureaus";
 import { db } from "@/lib/db";
 import { formatInrCompact } from "@/lib/format";
-import { RETENTION_DAYS } from "@/lib/retention";
+import { daysLabel } from "@/lib/retention-options";
 import { BureauSwitches } from "./BureauSwitches";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
   const pulls = await pullTotals(organizationId, range);
 
   const [org, settings, totals, approved, programs, byProgram, recent] = await Promise.all([
-    db.organization.findUnique({ where: { id: organizationId }, select: { autoDeleteApplicants: true, adminBureauSwitch: true } }),
+    db.organization.findUnique({ where: { id: organizationId }, select: { retentionDays: true, adminBureauSwitch: true } }),
     db.bureauSetting.findMany({ where: { organizationId, enabled: true } }),
     db.eligibilityCheck.aggregate({ where: scope, _count: true, _avg: { latencyMs: true } }),
     db.eligibilityCheck.aggregate({ where: { ...scope, status: "APPROVED" }, _count: true, _sum: { approvedLimit: true } }),
@@ -85,7 +85,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
         <StatCard
           label="Total checks"
           value={String(total)}
-          hint={org?.autoDeleteApplicants ? `Last ${RETENTION_DAYS} days; older details are deleted` : "Across all links and bulk uploads"}
+          hint={org?.retentionDays ? `Last ${daysLabel(org.retentionDays)}; older details are deleted` : "Across all links and bulk uploads"}
           icon={Activity}
         />
         <StatCard label="Conversion rate" value={`${conversion}%`} hint={`${approved._count} eligible applicants`} icon={TrendingUp} />

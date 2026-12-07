@@ -22,6 +22,7 @@ function sectionsFor(employeeLogins: boolean): NavSection[] {
       items: [
         ...(employeeLogins ? [{ href: "/admin/employees", label: "Employees", icon: "employees", color: "rose" } as const] : []),
         { href: "/admin/bureaus", label: "Bureaus", icon: "bureaus", color: "sky" },
+        { href: "/admin/data-retention", label: "Data retention", icon: "retention", color: "navy" },
       ],
     },
   ];

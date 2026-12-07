@@ -6,6 +6,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Modal";
 import { PasswordInput } from "@/components/PasswordInput";
 import { PinStateFields } from "@/components/PinStateFields";
+import { RetentionControl } from "@/components/RetentionControl";
 import { ActiveBadge, BureauStatusBadge, Button, Field, inputClass, Switch } from "@/components/ui";
 import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
 import { BUREAU_ENVIRONMENTS, CREDENTIAL_FIELDS, DEFAULT_EQUIFAX_SCOPE, ENDPOINT_PLACEHOLDERS, type BureauCode, type BureauStatus, type CredentialField } from "@/lib/bureaus/types";
@@ -20,7 +21,9 @@ import {
   saveBureauCredentials,
   setOrganizationActive,
   setOrganizationBureau,
+  previewOrganizationRetention,
   setOrganizationFeature,
+  setOrganizationRetention,
   setUserActive,
   testBureauConnection,
   updateUser,
@@ -797,24 +800,20 @@ function BureauCredentialsForm({
 export function OrganizationFeatures({
   orgId,
   orgName,
-  autoDeleteApplicants,
+  retention,
   adminBureauSwitch,
   employeeLogins,
   employeeCount,
-  retentionDays,
-  expiredApplicants,
   switchedOff,
 }: {
   orgId: string;
   orgName: string;
-  autoDeleteApplicants: boolean;
+  /** How long it keeps applicant details; its admins can change this too. */
+  retention: { days: number | null; changedBy: string | null; changedAt: Date | null };
   adminBureauSwitch: boolean;
   employeeLogins: boolean;
   /** Active employee accounts, signed out if employee logins are turned off. */
   employeeCount: number;
-  retentionDays: number;
-  /** Applicant records that turning auto-delete on would delete straight away. */
-  expiredApplicants: number;
   /** Bureaus this organization has switched off. */
   switchedOff: string[];
 }) {
@@ -824,12 +823,6 @@ export function OrganizationFeatures({
   const confirm = useConfirm();
 
   const features: { key: OrganizationFeature; on: boolean; title: string; description: string }[] = [
-    {
-      key: "autoDeleteApplicants",
-      on: autoDeleteApplicants,
-      title: `Delete applicant details after ${retentionDays} days`,
-      description: `Each applicant's details and result are deleted automatically within ${retentionDays} days of their check, from the app, the database and its backups.`,
-    },
     {
       key: "adminBureauSwitch",
       on: adminBureauSwitch,
@@ -847,18 +840,7 @@ export function OrganizationFeatures({
 
   const toggle = async (key: OrganizationFeature, on: boolean) => {
     let ok = true;
-    if (key === "autoDeleteApplicants" && on) {
-      ok = await confirm({
-        title: `Delete ${orgName}'s applicant details after ${retentionDays} days?`,
-        message: `${
-          expiredApplicants
-            ? `${expiredApplicants} applicant record${expiredApplicants === 1 ? " is" : "s are"} already older than that and will be deleted now. `
-            : ""
-        }Deleted details can't be recovered, and its dashboard and exports will only cover the last ${retentionDays} days.`,
-        confirmLabel: "Turn on auto-delete",
-        tone: "danger",
-      });
-    } else if (key === "employeeLogins" && !on && employeeCount) {
+    if (key === "employeeLogins" && !on && employeeCount) {
       ok = await confirm({
         title: `Turn off employee logins for ${orgName}?`,
         message: `Its ${employeeCount} employee${employeeCount === 1 ? " is" : "s are"} signed out at once and can't sign in. Links limited to employees stay closed to everyone except its admins. Turning it back on restores their access.`,
@@ -883,6 +865,16 @@ export function OrganizationFeatures({
 
   return (
     <ul className="divide-y divide-slate-100">
+      <li className="px-5 py-3">
+        <RetentionControl
+          days={retention.days}
+          changedBy={retention.changedBy}
+          changedAt={retention.changedAt}
+          preview={(days) => previewOrganizationRetention(orgId, days)}
+          save={(days) => setOrganizationRetention(orgId, days)}
+        />
+        <p className="mt-1 text-xs text-slate-400">{orgName}&apos;s admins can change this too, under Data retention.</p>
+      </li>
       {features.map((f) => (
         <li key={f.key} className="flex items-center justify-between gap-4 px-5 py-3">
           <div className="min-w-0">

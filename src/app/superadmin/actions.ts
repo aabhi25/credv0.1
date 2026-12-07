@@ -13,7 +13,8 @@ import { db } from "@/lib/db";
 import { credentialsComplete, loadBureauCredentials } from "@/lib/org-bureaus";
 import { addDefaultPrograms } from "@/lib/org-programs";
 import { hashPassword } from "@/lib/password";
-import { deleteExpiredApplicants, RETENTION_DAYS } from "@/lib/retention";
+import { countExpiredApplicants, setRetention } from "@/lib/retention";
+import { RETENTION_RANGE_ERROR, retentionSaved, validRetentionDays, type RetentionResult } from "@/lib/retention-options";
 import { decryptJson, encryptJson } from "@/lib/secrets";
 import { applicantSchema, parseDob } from "@/lib/validation";
 
@@ -75,24 +76,35 @@ export async function setOrganizationActive(orgId: string, active: boolean) {
   revalidatePath("/superadmin", "layout");
 }
 
-export type OrganizationFeature = "autoDeleteApplicants" | "adminBureauSwitch" | "employeeLogins";
-const FEATURES: OrganizationFeature[] = ["autoDeleteApplicants", "adminBureauSwitch", "employeeLogins"];
+export type OrganizationFeature = "adminBureauSwitch" | "employeeLogins";
+const FEATURES: OrganizationFeature[] = ["adminBureauSwitch", "employeeLogins"];
 
-/**
- * Turns a per-organization feature on or off. Turning auto-delete on deletes the details that are
- * already past the limit straight away. Taking the bureau switch away switches its bureaus back on.
- */
+/** How many of an organization's applicant records a limit of `days` would delete now. */
+export async function previewOrganizationRetention(orgId: string, days: number): Promise<number> {
+  await requireSuperadmin();
+  const valid = validRetentionDays(days);
+  return valid ? countExpiredApplicants(orgId, valid) : 0;
+}
+
+/** Sets how many days an organization keeps applicant details (null: keep them). */
+export async function setOrganizationRetention(orgId: string, days: number | null): Promise<RetentionResult> {
+  const me = await requireSuperadmin();
+  if (days !== null && !validRetentionDays(days)) return { error: RETENTION_RANGE_ERROR };
+  if (!(await db.organization.findUnique({ where: { id: orgId }, select: { id: true } }))) return { error: "Organization not found" };
+  const deleted = await setRetention(orgId, days, me.email);
+  revalidatePath("/superadmin", "layout");
+  revalidatePath("/admin", "layout");
+  return { ok: retentionSaved(days, deleted) };
+}
+
+/** Turns a per-organization feature on or off. Taking the bureau switch away switches its bureaus back on. */
 export async function setOrganizationFeature(orgId: string, feature: OrganizationFeature, on: boolean): Promise<FormState> {
   await requireSuperadmin();
   if (!FEATURES.includes(feature)) return { errors: { form: "Unknown feature" } };
   const { count } = await db.organization.updateMany({ where: { id: orgId }, data: { [feature]: on } });
   if (!count) return { errors: { form: "Organization not found" } };
 
-  let ok = on ? "Turned on" : "Turned off";
-  if (feature === "autoDeleteApplicants" && on) {
-    const deleted = await deleteExpiredApplicants(new Date(), orgId);
-    if (deleted) ok += `. Deleted ${deleted} applicant record${deleted === 1 ? "" : "s"} older than ${RETENTION_DAYS} days.`;
-  }
+  const ok = on ? "Turned on" : "Turned off";
   if (feature === "adminBureauSwitch" && !on) {
     await db.bureauSetting.updateMany({
       where: { organizationId: orgId, switchedOff: true },

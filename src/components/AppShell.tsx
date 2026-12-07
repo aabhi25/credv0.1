@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Building2,
+  CalendarClock,
   Eye,
   Gauge,
   Landmark,
@@ -31,6 +32,7 @@ const ICONS = {
   applicants: Users,
   pulls: ScrollText,
   employees: UserCog,
+  retention: CalendarClock,
   bureaus: Landmark,
   organizations: Building2,
   superadmins: ShieldCheck,

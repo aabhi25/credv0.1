@@ -9,7 +9,6 @@ import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { credentialsComplete, orgBureauStatuses, savedCredentialKeys } from "@/lib/org-bureaus";
 import { missingDefaultPrograms } from "@/lib/org-programs";
-import { countExpiredApplicants, RETENTION_DAYS } from "@/lib/retention";
 import { getBaseUrl } from "@/lib/url";
 import { viewOrganization } from "../../../view-as";
 import {
@@ -42,11 +41,10 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
     getBaseUrl(),
   ]);
   if (!org) notFound();
-  const [statuses, eligible, missingDefaults, expiredApplicants, employeeCount] = await Promise.all([
+  const [statuses, eligible, missingDefaults, employeeCount] = await Promise.all([
     orgBureauStatuses(org.id),
     db.eligibilityCheck.count({ where: { program: { organizationId: org.id }, status: "APPROVED" } }),
     missingDefaultPrograms(org.id),
-    countExpiredApplicants(org.id),
     db.adminUser.count({ where: { organizationId: org.id, role: "EMPLOYEE", active: true } }),
   ]);
   const totalChecks = org.programs.reduce((sum, p) => sum + p._count.checks, 0);
@@ -191,12 +189,10 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
         <OrganizationFeatures
           orgId={org.id}
           orgName={org.name}
-          autoDeleteApplicants={org.autoDeleteApplicants}
+          retention={{ days: org.retentionDays, changedBy: org.retentionChangedBy, changedAt: org.retentionChangedAt }}
           adminBureauSwitch={org.adminBureauSwitch}
           employeeLogins={org.employeeLogins}
           employeeCount={employeeCount}
-          retentionDays={RETENTION_DAYS}
-          expiredApplicants={expiredApplicants}
           switchedOff={org.bureaus.filter((b) => b.enabled && b.switchedOff).map((b) => BUREAU_LABELS[b.bureau as BureauCode] ?? b.bureau)}
         />
       </Card>

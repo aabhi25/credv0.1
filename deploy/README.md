@@ -32,9 +32,10 @@ HTTPS. Keep a safe copy of `CREDENTIALS_KEY` from `/opt/credcap/.env`: saved bur
 Backups are daily at 02:30 server time, kept 14 days in `/var/backups/credcap`. They stay on the same server, so also
 turn on Lightsail automatic snapshots.
 
-For organizations with "Delete applicant details after 7 days" on, the app deletes their applicants every 15 minutes
-once they're nearly 7 days old, and each backup run strips all their applicants from every backup. Lightsail snapshots
-are whole-disk copies that can't be cleaned, so they keep those details until the snapshot itself expires.
+For organizations that delete applicant details after a number of days (set by a superadmin or the organization's own
+admins), the app deletes their applicants every 15 minutes an hour before the limit, and each nightly backup run removes,
+from every backup, the applicants that would pass the limit before the next run. Lightsail snapshots are whole-disk copies
+that can't be cleaned, so they keep those details until the snapshot itself expires.
 
 ## Read-only log access
 

@@ -1,41 +1,63 @@
 import { db, withSecureDelete } from "./db";
-
-/** Organizations with auto-delete on keep applicant details for at most this many days. */
-export const RETENTION_DAYS = 7;
+import { daysLabel } from "./retention-options";
 
 const DAY_MS = 24 * 60 * 60_000;
 const RUN_EVERY_MS = 15 * 60_000;
-// Deleted an hour early, so no applicant outlives 7 days even if a run is late.
+// Deleted an hour early, so no applicant outlives the limit even if a run is late.
 const MARGIN_MS = 60 * 60_000;
 
-/** Checks made before this time are due for deletion. */
-export function retentionCutoff(now = new Date()): Date {
-  return new Date(now.getTime() - RETENTION_DAYS * DAY_MS + MARGIN_MS);
+/** Checks made before this time are due for deletion under a limit of `days`. */
+export function retentionCutoff(days: number, now = new Date()): Date {
+  return new Date(now.getTime() - days * DAY_MS + MARGIN_MS);
 }
 
-function expiredWhere(organizationIds: string[], now: Date) {
-  return { program: { organizationId: { in: organizationIds } }, createdAt: { lt: retentionCutoff(now) } };
+function expiredWhere(organizationId: string, days: number, now: Date) {
+  return { program: { organizationId }, createdAt: { lt: retentionCutoff(days, now) } };
 }
 
-/** How many applicant records the next run would delete for one organization. */
-export function countExpiredApplicants(organizationId: string, now = new Date()) {
-  return db.eligibilityCheck.count({ where: expiredWhere([organizationId], now) });
+/** How many of an organization's applicant records a limit of `days` would delete right now. */
+export function countExpiredApplicants(organizationId: string, days: number, now = new Date()) {
+  return db.eligibilityCheck.count({ where: expiredWhere(organizationId, days, now) });
 }
 
 /**
- * Deletes applicant records past the retention period for every organization with auto-delete on
- * (or just the one given), overwriting them in the database file. Backups are cleaned by deploy/backup.sh.
+ * Deletes applicant records past each organization's limit (or just the one given), overwriting
+ * them in the database file. Backups are cleaned by deploy/backup.sh.
  */
 export async function deleteExpiredApplicants(now = new Date(), organizationId?: string): Promise<number> {
   const orgs = await db.organization.findMany({
-    where: { autoDeleteApplicants: true, ...(organizationId && { id: organizationId }) },
-    select: { id: true },
+    where: { retentionDays: { not: null }, ...(organizationId && { id: organizationId }) },
+    select: { id: true, retentionDays: true },
   });
-  if (orgs.length === 0) return 0;
-  const { count } = await withSecureDelete((tx) =>
-    tx.eligibilityCheck.deleteMany({ where: expiredWhere(orgs.map((o) => o.id), now) }),
-  );
-  if (count) console.log(`[retention] Deleted ${count} applicant record(s) older than ${RETENTION_DAYS} days`);
+  let total = 0;
+  for (const org of orgs) {
+    const days = org.retentionDays!;
+    const { count } = await withSecureDelete((tx) => tx.eligibilityCheck.deleteMany({ where: expiredWhere(org.id, days, now) }));
+    if (count) console.log(`[retention] Deleted ${count} applicant record(s) older than ${daysLabel(days)}`);
+    total += count;
+  }
+  return total;
+}
+
+/**
+ * Sets how long an organization keeps applicant details (null: keep them) and deletes what is
+ * already past the new limit. Returns how many records were deleted.
+ */
+export async function setRetention(organizationId: string, days: number | null, changedBy: string): Promise<number> {
+  await db.organization.update({
+    where: { id: organizationId },
+    data: { retentionDays: days, retentionChangedAt: new Date(), retentionChangedBy: changedBy, autoDeleteApplicants: false },
+  });
+  return days === null ? 0 : deleteExpiredApplicants(new Date(), organizationId);
+}
+
+/** Turns the old fixed 7-day switch into a number of days. Does nothing once done. */
+export async function moveLegacyRetention(): Promise<number> {
+  const { count } = await db.organization.updateMany({
+    where: { autoDeleteApplicants: true, retentionDays: null },
+    data: { retentionDays: 7, autoDeleteApplicants: false },
+  });
+  if (count) console.log(`[retention] Moved ${count} organization(s) from the 7-day switch to a number of days`);
   return count;
 }
 
