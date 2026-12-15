@@ -9,7 +9,16 @@ import { PinStateFields } from "@/components/PinStateFields";
 import { RetentionControl } from "@/components/RetentionControl";
 import { ActiveBadge, BureauStatusBadge, Button, Field, inputClass, Switch } from "@/components/ui";
 import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
-import { BUREAU_ENVIRONMENTS, CREDENTIAL_FIELDS, DEFAULT_EQUIFAX_SCOPE, ENDPOINT_PLACEHOLDERS, type BureauCode, type BureauStatus, type CredentialField } from "@/lib/bureaus/types";
+import {
+  BUREAU_ENVIRONMENTS,
+  CREDENTIAL_FIELDS,
+  DEFAULT_EQUIFAX_SCOPE,
+  ENDPOINT_PLACEHOLDERS,
+  type BureauCode,
+  type BureauStatus,
+  type CredentialField,
+  type ReportTrace,
+} from "@/lib/bureaus/types";
 import { formatDateTime, formatInr } from "@/lib/format";
 import {
   addMissingDefaultPrograms,
@@ -541,6 +550,81 @@ function TestOutcome({ result }: { result: BureauTestResult }) {
   );
 }
 
+/** Pretty JSON when the reply is JSON, otherwise the text as received. */
+function readable(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The exact request and reply of a test enquiry, to copy or download for the bureau's support team. */
+function TraceForSupport({ trace, label }: { trace: ReportTrace; label: string }) {
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  const full = {
+    sentAt: trace.sentAt,
+    url: trace.url,
+    status: trace.status,
+    transactionId: trace.transactionId,
+    requestHeaders: trace.requestHeaders,
+    request: trace.request,
+    responseHeaders: trace.responseHeaders,
+    response: readable(trace.response),
+  };
+  const text = JSON.stringify(full, null, 2);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied("yes");
+    } catch {
+      setCopied("failed");
+    }
+    setTimeout(() => setCopied(null), 3000);
+  };
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${label.toLowerCase()}-request-and-reply-${trace.sentAt.replace(/[:.]/g, "-")}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const block = "max-h-60 overflow-auto rounded-md bg-slate-900 p-3 font-mono text-[11px] leading-relaxed text-slate-100";
+  return (
+    <div className="space-y-2 rounded-lg px-3 py-3 ring-1 ring-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-slate-900">For {label} support</h4>
+        <div className="flex gap-1.5">
+          <Button type="button" variant="secondary" className="px-2.5 py-1 text-xs" onClick={copy}>
+            {copied === "yes" ? "Copied" : copied === "failed" ? "Couldn't copy: use Download" : "Copy request and reply"}
+          </Button>
+          <Button type="button" variant="secondary" className="px-2.5 py-1 text-xs" onClick={download}>
+            Download .json
+          </Button>
+        </div>
+      </div>
+      <p className="text-xs text-slate-500">
+        The exact request CredCap sent and {label}&apos;s reply
+        {trace.status !== null ? ` (HTTP ${trace.status})` : ""}
+        {trace.transactionId ? `, ${label} transaction ${trace.transactionId}` : ""}, sent {formatDateTime(new Date(trace.sentAt))}. The
+        password, security code and access token are hidden. It contains this person&apos;s details, so send it only to {label}. It
+        isn&apos;t saved anywhere.
+      </p>
+      <details>
+        <summary className="cursor-pointer text-xs font-medium text-slate-700">Request</summary>
+        <pre className={`mt-1.5 ${block}`}>{JSON.stringify({ url: trace.url, headers: trace.requestHeaders, body: trace.request }, null, 2)}</pre>
+      </details>
+      <details open>
+        <summary className="cursor-pointer text-xs font-medium text-slate-700">Reply</summary>
+        <pre className={`mt-1.5 ${block}`}>
+          {typeof full.response === "string" ? full.response : JSON.stringify(full.response, null, 2)}
+        </pre>
+      </details>
+    </div>
+  );
+}
+
 function BureauTestPanel({ orgId, bureau, label }: { orgId: string; bureau: BureauCode; label: string }) {
   const [quick, setQuick] = useState<BureauTestResult | null>(null);
   const [quickPending, startQuick] = useTransition();
@@ -635,6 +719,7 @@ function BureauTestPanel({ orgId, bureau, label }: { orgId: string; bureau: Bure
               )}
             </Button>
             {enquiry && !enquiry.errors && <TestOutcome result={enquiry} />}
+            {enquiry?.trace && <TraceForSupport trace={enquiry.trace} label={label} />}
             {enquiry?.report && (
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg bg-slate-50 px-3 py-2.5 text-xs ring-1 ring-slate-200 sm:grid-cols-4">
                 <div>

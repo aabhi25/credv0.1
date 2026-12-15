@@ -8,7 +8,7 @@ import { requireSuperadmin } from "@/lib/auth";
 import { loggedPull } from "@/lib/bureau-pulls";
 import { BureauError, getBureauAdapter } from "@/lib/bureaus";
 import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
-import { BUREAUS, CREDENTIAL_FIELDS, INTEGRATED_BUREAUS, type BureauCode } from "@/lib/bureaus/types";
+import { BUREAUS, CREDENTIAL_FIELDS, INTEGRATED_BUREAUS, type BureauCode, type ReportTrace } from "@/lib/bureaus/types";
 import { db } from "@/lib/db";
 import { credentialsComplete, loadBureauCredentials } from "@/lib/org-bureaus";
 import { addDefaultPrograms } from "@/lib/org-programs";
@@ -259,6 +259,8 @@ export type BureauTestResult = {
   message: string;
   errors?: Record<string, string>;
   report?: { hit: boolean; score: number | null; existingEmi: number; defaults: number; bureauRef: string | null };
+  /** The raw request and reply, for the bureau's support team (test enquiries only; never stored). */
+  trace?: ReportTrace;
 };
 
 async function recordTest(orgId: string, bureau: string, ok: boolean, message: string) {
@@ -307,6 +309,7 @@ export async function runBureauTestEnquiry(
   if (!creds) return { ok: false, message: "No credentials are saved for this bureau." };
 
   const a = parsed.data;
+  let trace: ReportTrace | undefined;
   try {
     const adapter = getBureauAdapter(code, creds);
     // A real pull on the organization's membership, so it's logged like any other.
@@ -321,17 +324,17 @@ export async function runBureauTestEnquiry(
         pincode: a.pincode,
         inquiryPurpose: INQUIRY_PURPOSES.some((p) => p.code === purpose) ? purpose : "05",
         reference: `credcap-test-${Date.now()}`,
-      }),
+      }, (t) => (trace = t)),
     );
     const message = report.hit
       ? `Test enquiry succeeded: report ${report.bureauRef ?? "received"}${report.score !== null ? `, score ${report.score}` : ""}.`
       : "Test enquiry succeeded: Equifax has no credit file for this applicant.";
     await recordTest(orgId, bureau, true, message);
-    return { ok: true, message, report };
+    return { ok: true, message, report, trace };
   } catch (err) {
     const message = err instanceof BureauError ? err.message : "The test enquiry failed unexpectedly.";
     if (!(err instanceof BureauError)) console.error("Bureau test enquiry failed", err);
     await recordTest(orgId, bureau, false, message);
-    return { ok: false, message };
+    return { ok: false, message, trace };
   }
 }

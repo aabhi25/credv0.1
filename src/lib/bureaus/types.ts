@@ -69,9 +69,28 @@ export type BureauReport = {
 /** Result of checking saved credentials without pulling a credit report. */
 export type ProbeResult = { ok: boolean; message: string; code?: string };
 
+/**
+ * The exact report request sent and the reply received, for the bureau's support team. The
+ * password, security code and access token are masked. It holds the applicant's details, so it is
+ * only ever shown to a superadmin running a test enquiry, never stored or logged.
+ */
+export type ReportTrace = {
+  sentAt: string;
+  url: string;
+  requestHeaders: Record<string, string>;
+  request: unknown;
+  /** Null when no reply came back (e.g. a timeout). */
+  status: number | null;
+  transactionId: string | null;
+  responseHeaders: Record<string, string>;
+  /** The reply's body exactly as received (very long replies are cut short). */
+  response: string;
+};
+
 export interface BureauAdapter {
   code: BureauCode;
-  fetchReport(req: BureauRequest): Promise<BureauReport>;
+  /** `onTrace` receives the raw request and reply, for test enquiries only. */
+  fetchReport(req: BureauRequest, onTrace?: (trace: ReportTrace) => void): Promise<BureauReport>;
   /** Checks connectivity and login without pulling a report, where the bureau allows it. */
   probe?(): Promise<ProbeResult>;
 }

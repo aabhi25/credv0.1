@@ -6,6 +6,7 @@ import {
   type BureauRequest,
   type ProbeResult,
   type RepaymentMonth,
+  type ReportTrace,
   type Tradeline,
 } from "./types";
 
@@ -641,7 +642,10 @@ async function send(url: string, init: RequestInit, timeoutMs: number) {
 }
 
 async function readJson(res: Response): Promise<unknown> {
-  const text = await res.text();
+  return parseJson(res, await res.text());
+}
+
+function parseJson(res: Response, text: string): unknown {
   try {
     return text ? JSON.parse(text) : {};
   } catch {
@@ -712,14 +716,58 @@ export function reportHeaders(token: string) {
   };
 }
 
+const MAX_TRACE_CHARS = 500_000;
+
+/** The request as Equifax's support team should see it: the password and security code masked. */
+export function maskedRequest(body: unknown): unknown {
+  const copy = JSON.parse(JSON.stringify(body)) as Record<string, unknown>;
+  const header = copy.RequestHeader as Record<string, unknown> | undefined;
+  if (header && typeof header === "object") {
+    if ("Password" in header) header.Password = "********";
+    if ("SecurityCode" in header) header.SecurityCode = "***";
+  }
+  return copy;
+}
+
+function headerRecord(headers: Headers | Record<string, string>): Record<string, string> {
+  const entries = headers instanceof Headers ? [...headers.entries()] : Object.entries(headers);
+  return Object.fromEntries(
+    entries
+      .filter(([k]) => k.toLowerCase() !== "set-cookie")
+      .map(([k, v]) => [k, k.toLowerCase() === "authorization" ? v.replace(/^(\w+) .*/, "$1 ********") : v]),
+  );
+}
+
 /** Posts a JSON request to the report API with a Bearer token. */
-async function postReport(creds: EquifaxCredentials, body: unknown, timeoutMs: number): Promise<unknown> {
+async function postReport(
+  creds: EquifaxCredentials,
+  body: unknown,
+  timeoutMs: number,
+  onTrace?: (trace: ReportTrace) => void,
+): Promise<unknown> {
+  const trace = (sentAt: string, headers: Record<string, string>, res: Response | null, response: string) =>
+    onTrace?.({
+      sentAt,
+      url: creds.endpointUrl,
+      requestHeaders: headerRecord(headers),
+      request: maskedRequest(body),
+      status: res?.status ?? null,
+      transactionId: res?.headers.get("efx-transaction-id") ?? null,
+      responseHeaders: res ? headerRecord(res.headers) : {},
+      response: response.length > MAX_TRACE_CHARS ? `${response.slice(0, MAX_TRACE_CHARS)}… (cut short)` : response,
+    });
+
   const call = async (forceNewToken: boolean) => {
     const token = await getAccessToken(creds, TOKEN_TIMEOUT_MS, forceNewToken);
     const headers = reportHeaders(token);
+    const sentAt = new Date().toISOString();
     try {
-      return await send(creds.endpointUrl, { method: "POST", headers, body: JSON.stringify(body) }, timeoutMs);
+      const res = await send(creds.endpointUrl, { method: "POST", headers, body: JSON.stringify(body) }, timeoutMs);
+      const text = await res.text();
+      trace(sentAt, headers, res, text);
+      return { res, text };
     } catch (err) {
+      if (err instanceof BureauError) trace(sentAt, headers, null, `No reply: ${err.message}`);
       // We have a token, so the gateway is reachable: a timeout here is Equifax's report service.
       if (err instanceof BureauError && err.code === "TIMEOUT") {
         throw new BureauError(
@@ -731,10 +779,10 @@ async function postReport(creds: EquifaxCredentials, body: unknown, timeoutMs: n
     }
   };
 
-  let res = await call(false);
+  let { res, text } = await call(false);
   // A cached token can be revoked early; get a fresh one once.
-  if (res.status === 401) res = await call(true);
-  const json = await readJson(res);
+  if (res.status === 401) ({ res, text } = await call(true));
+  const json = parseJson(res, text);
   if (res.status === 504 || res.status === 503) {
     throw new BureauError(
       `Signed in to Equifax, but its report service didn't respond (HTTP ${res.status}${gatewayDetail(json)}). Ask Equifax to check the report service for your app, and whether this server's IP address needs allow-listing.${traceNote(res)}`,
@@ -776,9 +824,9 @@ function logFailure(call: string, creds: EquifaxCredentials, code: string | unde
 export function createEquifaxAdapter(creds: EquifaxCredentials): BureauAdapter {
   return {
     code: "EQUIFAX",
-    async fetchReport(req) {
+    async fetchReport(req, onTrace) {
       try {
-        return parseEquifaxResponse(await postReport(creds, buildEquifaxRequest(creds, req), REPORT_TIMEOUT_MS));
+        return parseEquifaxResponse(await postReport(creds, buildEquifaxRequest(creds, req), REPORT_TIMEOUT_MS, onTrace));
       } catch (err) {
         if (err instanceof BureauError) logFailure("report", creds, err.code, err.message);
         throw err;

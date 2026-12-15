@@ -9,6 +9,7 @@ import {
   DEFAULT_SCOPE,
   describeHttpError,
   describeNetworkError,
+  maskedRequest,
   parseEquifaxResponse,
   reportHeaders,
   unwrapBureauError,
@@ -470,3 +471,31 @@ describe("OAuth", () => {
     assert.match(describeHttpError(401, { error: "invalid_client", error_description: "Invalid mandatory parameters" }), /invalid_client/);
   });
 });
+
+describe("request shared with Equifax support", () => {
+  it("hides the password and security code but keeps what Equifax needs to find the enquiry", () => {
+    const creds = { customerId: "C1", userId: "U1", password: "secret-pw", memberNumber: "M1", securityCode: "X9Z" };
+    const req = {
+      name: "Test Person",
+      pan: "ABCDE1234F",
+      mobile: "9000000000",
+      dob: new Date("1990-01-01"),
+      address: "1 Street",
+      state: "DL",
+      pincode: "110001",
+      inquiryPurpose: "05",
+      reference: "ref123",
+    };
+    const sent = buildEquifaxRequest(creds as never, req);
+    const shown = maskedRequest(sent) as { RequestHeader: Record<string, unknown> };
+    assert.equal(shown.RequestHeader.Password, "********");
+    assert.equal(shown.RequestHeader.SecurityCode, "***");
+    assert.equal(shown.RequestHeader.CustomerId, "C1");
+    assert.equal(shown.RequestHeader.MemberNumber, "M1");
+    assert.equal(shown.RequestHeader.CustRefField, "ref123");
+    assert.equal(JSON.stringify(shown).includes("secret-pw"), false);
+    // The request actually sent is left untouched.
+    assert.equal(sent.RequestHeader.Password, "secret-pw");
+  });
+});
+
