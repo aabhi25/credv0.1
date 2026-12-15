@@ -499,3 +499,17 @@ describe("request shared with Equifax support", () => {
   });
 });
 
+describe("Equifax error text", () => {
+  it("reads ErrorDesc, as production sends it", () => {
+    const body = {
+      InquiryResponseHeader: { ClientID: "M1", ReportOrderNO: "123", ProductCode: ["IDCCR"], SuccessCode: "0" },
+      Error: { ErrorCode: "EX18", ErrorDesc: "Unexpected error. Please try after sometime." },
+    };
+    assert.throws(
+      () => parseEquifaxResponse(body),
+      (err: unknown) =>
+        err instanceof BureauError && err.code === "EX18" && err.message === "Equifax error EX18: Unexpected error. Please try after sometime.",
+    );
+  });
+});
+

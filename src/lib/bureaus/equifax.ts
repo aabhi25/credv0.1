@@ -149,7 +149,8 @@ function firstError(...sources: unknown[]) {
   for (const source of sources) {
     for (const e of arr(source)) {
       const code = str(e.ErrorCode) || str(e.efxErrorCode);
-      const msg = str(e.ErrorMsg) || str(e.Details) || str(e.description);
+      // Replies use ErrorMsg or ErrorDesc (production's EX-series errors) for the text.
+      const msg = str(e.ErrorMsg) || str(e.ErrorDesc) || str(e.Details) || str(e.description);
       if (code || msg) return { code, msg };
     }
   }
@@ -604,7 +605,9 @@ function bureauError(value: unknown, depth = 0): { code: string; msg: string } |
   if (!Array.isArray(value)) {
     const o = obj(value);
     const code = [o.ErrorCode, o.errorCode, o.code, o.Code].map(str).find((c) => /^(E\d{4}|GSWDOE\d+|EX\d{2})$/.test(c));
-    if (code) return { code, msg: [o.ErrorMsg, o.errorMsg, o.errorMessage, o.message, o.description, o.Details].map(str).find(Boolean) ?? "" };
+    if (code) {
+      return { code, msg: [o.ErrorMsg, o.ErrorDesc, o.errorMsg, o.errorMessage, o.message, o.description, o.Details].map(str).find(Boolean) ?? "" };
+    }
   }
   for (const v of Object.values(value)) {
     const found = bureauError(v, depth + 1);
