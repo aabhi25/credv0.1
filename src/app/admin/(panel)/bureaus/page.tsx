@@ -3,16 +3,19 @@ import { BureauStatusBadge, Card, PageIntro } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { BUREAU_LABELS } from "@/lib/bureaus";
 import { db } from "@/lib/db";
+import { bureauSwitchItems } from "@/lib/bureau-switches";
 import { enabledBureaus, orgBureauStatuses } from "@/lib/org-bureaus";
+import { BureauCardSwitch } from "../BureauSwitches";
 
 export const dynamic = "force-dynamic";
 
 export default async function BureausPage() {
   const { organizationId } = await requireAdmin();
-  const [bureaus, statuses, usage] = await Promise.all([
+  const [bureaus, statuses, usage, switches] = await Promise.all([
     enabledBureaus(organizationId),
     orgBureauStatuses(organizationId),
     db.program.groupBy({ by: ["bureau"], where: { organizationId }, _count: true }),
+    bureauSwitchItems(organizationId),
   ]);
   const anyReady = bureaus.some((b) => statuses[b] === "READY" || statuses[b] === "OFF");
 
@@ -52,6 +55,7 @@ export default async function BureausPage() {
               const integrated = status !== "NOT_INTEGRATED";
               const hasCredentials = status === "READY" || status === "OFF";
               const programs = usage.find((u) => u.bureau === code)?._count ?? 0;
+              const onOff = switches.find((s) => s.code === code);
               return (
                 <Card key={code} className="p-5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -75,15 +79,14 @@ export default async function BureausPage() {
                       </dd>
                     </div>
                   </dl>
-                  {status !== "READY" && (
+                  {status !== "READY" && status !== "OFF" && (
                     <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
                       {status === "NOT_INTEGRATED"
                         ? "Checks can't use this bureau until the platform team finishes the integration."
-                        : status === "OFF"
-                          ? "Switched off on your dashboard, so no checks run. Switch it back on there."
-                          : "The integration is built; the platform team needs to add the API credentials."}
+                        : "The integration is built; the platform team needs to add the API credentials."}
                     </p>
                   )}
+                  {onOff && <BureauCardSwitch bureau={onOff} />}
                 </Card>
               );
             })}

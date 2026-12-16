@@ -8,7 +8,8 @@ import { BureauStatusBadge, Card, CardHeader, PageIntro, Pill } from "@/componen
 import { requireAdmin } from "@/lib/auth";
 import { pullTotals } from "@/lib/bureau-pulls";
 import { describeRange, parseDateRange, rangeQuery } from "@/lib/date-range";
-import { BUREAU_LABELS, BUREAUS, isIntegrated, type BureauCode } from "@/lib/bureaus";
+import { BUREAU_LABELS, isIntegrated, type BureauCode } from "@/lib/bureaus";
+import { bureauSwitchItems } from "@/lib/bureau-switches";
 import { orgBureauStatuses } from "@/lib/org-bureaus";
 import { db } from "@/lib/db";
 import { formatInrCompact } from "@/lib/format";
@@ -26,7 +27,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
   const pulls = await pullTotals(organizationId, range);
 
   const [org, settings, totals, approved, programs, byProgram, recent] = await Promise.all([
-    db.organization.findUnique({ where: { id: organizationId }, select: { retentionDays: true, adminBureauSwitch: true } }),
+    db.organization.findUnique({ where: { id: organizationId }, select: { retentionDays: true } }),
     db.bureauSetting.findMany({ where: { organizationId, enabled: true } }),
     db.eligibilityCheck.aggregate({ where: scope, _count: true, _avg: { latencyMs: true } }),
     db.eligibilityCheck.aggregate({ where: { ...scope, status: "APPROVED" }, _count: true, _sum: { approvedLimit: true } }),
@@ -40,19 +41,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
   const blocked = programs.filter((p) => p.active && !["READY", "OFF"].includes(statuses[p.bureau as BureauCode]));
   const usable = settings.filter((s) => isIntegrated(s.bureau as BureauCode));
   const pullTitle = usable.length === 1 ? `${BUREAU_LABELS[usable[0].bureau as BureauCode]} pulls` : "Credit bureau pulls";
-  const switches = org?.adminBureauSwitch
-    ? BUREAUS.filter((code) => isIntegrated(code))
-        .map((code) => ({ code, setting: settings.find((s) => s.bureau === code) }))
-        .filter(({ setting }) => setting)
-        .map(({ code, setting }) => ({
-          code,
-          label: BUREAU_LABELS[code],
-          on: !setting!.switchedOff,
-          programs: programs.filter((p) => p.active && p.bureau === code).length,
-          changedBy: setting!.switchedBy,
-          changedAt: setting!.switchedAt,
-        }))
-    : [];
+  const switches = await bureauSwitchItems(organizationId);
   const total = totals._count;
   const conversion = total ? Math.round((approved._count / total) * 100) : 0;
   const countFor = (programId: string, status?: string) =>

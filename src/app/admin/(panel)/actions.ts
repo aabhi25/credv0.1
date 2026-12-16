@@ -4,11 +4,9 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 
-/** The organization's own on/off switch for a bureau, when the platform team has given it one. */
+/** The organization's on/off switch for a bureau, for its admins and a superadmin viewing it. */
 export async function setBureauOn(bureau: string, on: boolean): Promise<{ error?: string }> {
   const admin = await requireAdmin();
-  const org = await db.organization.findUnique({ where: { id: admin.organizationId }, select: { adminBureauSwitch: true } });
-  if (!org?.adminBureauSwitch) return { error: "This switch isn't available for your organization" };
   const setting = await db.bureauSetting.findUnique({
     where: { organizationId_bureau: { organizationId: admin.organizationId, bureau } },
   });

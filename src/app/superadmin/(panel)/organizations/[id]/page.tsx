@@ -190,10 +190,8 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
           orgId={org.id}
           orgName={org.name}
           retention={{ days: org.retentionDays, changedBy: org.retentionChangedBy, changedAt: org.retentionChangedAt }}
-          adminBureauSwitch={org.adminBureauSwitch}
           employeeLogins={org.employeeLogins}
           employeeCount={employeeCount}
-          switchedOff={org.bureaus.filter((b) => b.enabled && b.switchedOff).map((b) => BUREAU_LABELS[b.bureau as BureauCode] ?? b.bureau)}
         />
       </Card>
     </div>

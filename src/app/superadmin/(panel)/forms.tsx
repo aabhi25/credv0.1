@@ -886,21 +886,16 @@ export function OrganizationFeatures({
   orgId,
   orgName,
   retention,
-  adminBureauSwitch,
   employeeLogins,
   employeeCount,
-  switchedOff,
 }: {
   orgId: string;
   orgName: string;
   /** How long it keeps applicant details; its admins can change this too. */
   retention: { days: number | null; changedBy: string | null; changedAt: Date | null };
-  adminBureauSwitch: boolean;
   employeeLogins: boolean;
   /** Active employee accounts, signed out if employee logins are turned off. */
   employeeCount: number;
-  /** Bureaus this organization has switched off. */
-  switchedOff: string[];
 }) {
   const [pending, setPending] = useState<OrganizationFeature | null>(null);
   const [result, setResult] = useState<{ feature: OrganizationFeature; state: FormState } | null>(null);
@@ -908,12 +903,6 @@ export function OrganizationFeatures({
   const confirm = useConfirm();
 
   const features: { key: OrganizationFeature; on: boolean; title: string; description: string }[] = [
-    {
-      key: "adminBureauSwitch",
-      on: adminBureauSwitch,
-      title: "Bureau on/off switch for admins",
-      description: "Its admins get a switch on their dashboard to stop and restart all credit bureau enquiries, e.g. Equifax.",
-    },
     {
       key: "employeeLogins",
       on: employeeLogins,
@@ -931,12 +920,6 @@ export function OrganizationFeatures({
         message: `Its ${employeeCount} employee${employeeCount === 1 ? " is" : "s are"} signed out at once and can't sign in. Links limited to employees stay closed to everyone except its admins. Turning it back on restores their access.`,
         confirmLabel: "Turn off employee logins",
         tone: "danger",
-      });
-    } else if (key === "adminBureauSwitch" && !on && switchedOff.length) {
-      ok = await confirm({
-        title: "Take the bureau switch away?",
-        message: `${orgName} has switched off ${switchedOff.join(" and ")}. Taking the switch away switches it back on, so its eligibility checks run again.`,
-        confirmLabel: "Take away and switch on",
       });
     }
     if (!ok) return;

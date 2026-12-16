@@ -76,8 +76,8 @@ export async function setOrganizationActive(orgId: string, active: boolean) {
   revalidatePath("/superadmin", "layout");
 }
 
-export type OrganizationFeature = "adminBureauSwitch" | "employeeLogins";
-const FEATURES: OrganizationFeature[] = ["adminBureauSwitch", "employeeLogins"];
+export type OrganizationFeature = "employeeLogins";
+const FEATURES: OrganizationFeature[] = ["employeeLogins"];
 
 /** How many of an organization's applicant records a limit of `days` would delete now. */
 export async function previewOrganizationRetention(orgId: string, days: number): Promise<number> {
@@ -97,7 +97,7 @@ export async function setOrganizationRetention(orgId: string, days: number | nul
   return { ok: retentionSaved(days, deleted) };
 }
 
-/** Turns a per-organization feature on or off. Taking the bureau switch away switches its bureaus back on. */
+/** Turns a per-organization feature on or off. */
 export async function setOrganizationFeature(orgId: string, feature: OrganizationFeature, on: boolean): Promise<FormState> {
   await requireSuperadmin();
   if (!FEATURES.includes(feature)) return { errors: { form: "Unknown feature" } };
@@ -105,12 +105,6 @@ export async function setOrganizationFeature(orgId: string, feature: Organizatio
   if (!count) return { errors: { form: "Organization not found" } };
 
   const ok = on ? "Turned on" : "Turned off";
-  if (feature === "adminBureauSwitch" && !on) {
-    await db.bureauSetting.updateMany({
-      where: { organizationId: orgId, switchedOff: true },
-      data: { switchedOff: false, switchedAt: new Date(), switchedBy: "Platform team" },
-    });
-  }
   revalidatePath("/superadmin", "layout");
   revalidatePath("/admin", "layout");
   return { ok };

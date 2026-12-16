@@ -4,21 +4,12 @@ import { useState, useTransition } from "react";
 import { Power } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { ActiveBadge, Card, CardHeader, Switch } from "@/components/ui";
+import type { BureauSwitchItem } from "@/lib/bureau-switches";
 import { formatDateTime } from "@/lib/format";
 import { setBureauOn } from "./actions";
 
-export type BureauSwitchItem = {
-  code: string;
-  label: string;
-  on: boolean;
-  /** Active programs that use this bureau. */
-  programs: number;
-  changedBy: string | null;
-  changedAt: Date | null;
-};
-
-/** Dashboard switches that stop or restart all enquiries to a credit bureau. */
-export function BureauSwitches({ bureaus }: { bureaus: BureauSwitchItem[] }) {
+/** Switching off asks first, since every eligibility check on that bureau stops. */
+function useBureauToggle() {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -28,7 +19,7 @@ export function BureauSwitches({ bureaus }: { bureaus: BureauSwitchItem[] }) {
     if (!on) {
       const ok = await confirm({
         title: `Switch off ${b.label}?`,
-        message: `No ${b.label} enquiries will be made. ${b.programs} active program link${b.programs === 1 ? "" : "s"} will show applicants "Not available yet" and bulk uploads won't run until you switch it back on.`,
+        message: `No more ${b.label} enquiries will be made, so no new pulls are billed. ${b.programs} active program link${b.programs === 1 ? "" : "s"} will show applicants and employees "Not available yet", and bulk uploads won't run until you switch it back on.`,
         confirmLabel: `Switch off ${b.label}`,
         tone: "danger",
       });
@@ -42,6 +33,16 @@ export function BureauSwitches({ bureaus }: { bureaus: BureauSwitchItem[] }) {
       setPending(null);
     });
   };
+  return { toggle, pending, error };
+}
+
+function changedNote(b: BureauSwitchItem) {
+  return b.changedAt && b.changedBy ? ` Switched ${b.on ? "on" : "off"} by ${b.changedBy}, ${formatDateTime(b.changedAt)}.` : "";
+}
+
+/** Dashboard switches that stop or restart all enquiries to a credit bureau. */
+export function BureauSwitches({ bureaus }: { bureaus: BureauSwitchItem[] }) {
+  const { toggle, pending, error } = useBureauToggle();
 
   return (
     <Card className="overflow-hidden">
@@ -63,7 +64,7 @@ export function BureauSwitches({ bureaus }: { bureaus: BureauSwitchItem[] }) {
                 {b.on
                   ? `Eligibility checks pull live ${b.label} reports.`
                   : `No ${b.label} enquiries are made. Links show applicants "Not available yet".`}
-                {b.changedAt && b.changedBy && ` Switched ${b.on ? "on" : "off"} by ${b.changedBy}, ${formatDateTime(b.changedAt)}.`}
+                {changedNote(b)}
               </p>
             </div>
             <Switch
@@ -77,5 +78,32 @@ export function BureauSwitches({ bureaus }: { bureaus: BureauSwitchItem[] }) {
       </ul>
       {error && <p className="border-t border-slate-100 px-5 py-2 text-xs text-rose-600">{error}</p>}
     </Card>
+  );
+}
+
+/** The same switch, at the foot of a bureau's card on the Bureaus page. */
+export function BureauCardSwitch({ bureau: b }: { bureau: BureauSwitchItem }) {
+  const { toggle, pending, error } = useBureauToggle();
+  return (
+    <div className="mt-4 border-t border-slate-100 pt-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-slate-900">Credit pulls {b.on ? "on" : "off"}</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {b.on
+              ? `Switch off to stop all ${b.label} enquiries, for example to control spend.`
+              : `No ${b.label} enquiries are made, so no checks run.`}
+            {changedNote(b)}
+          </p>
+        </div>
+        <Switch
+          on={b.on}
+          onChange={(on) => toggle(b, on)}
+          label={`Switch ${b.label} ${b.on ? "off" : "on"}`}
+          disabled={pending === b.code}
+        />
+      </div>
+      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
+    </div>
   );
 }
