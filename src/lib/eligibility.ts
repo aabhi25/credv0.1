@@ -36,6 +36,15 @@ export type CheckOutcome = {
   reasons: string[];
   /** The bureau couldn't match the applicant's details, so they can correct them and retry. */
   mismatch?: boolean;
+  /** Null when there was no report, or the report had no score. */
+  score: number | null;
+  /** Monthly EMIs from the report. */
+  existingEmi: number | null;
+  /** Existing EMIs as a percentage of the income given (FOIR); null without income. */
+  dtiPct: number | null;
+  /** The bureau's report reference, for its support team. */
+  bureauRef: string | null;
+  checkedAt: Date;
 };
 
 /** Pulls the bureau report, applies the program's rules and records the check. */
@@ -140,7 +149,18 @@ export async function runEligibilityCheck(
     },
   });
 
-  return { id: check.id, status, approvedLimit, reasons, mismatch };
+  return {
+    id: check.id,
+    status,
+    approvedLimit,
+    reasons,
+    mismatch,
+    score: check.score,
+    existingEmi: check.existingEmi,
+    dtiPct,
+    bureauRef: check.bureauRef,
+    checkedAt: check.createdAt,
+  };
 }
 
 export function parseReasons(raw: string): string[] {

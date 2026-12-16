@@ -1,11 +1,11 @@
 "use client";
 
-import { useActionState, useTransition, type FormEvent } from "react";
-import { BadgeCheck, CircleAlert, Loader2, Lock, RotateCcw } from "lucide-react";
+import { useActionState, useTransition, type FormEvent, type ReactNode } from "react";
+import { BadgeCheck, CircleAlert, CircleX, Loader2, Lock, RotateCcw } from "lucide-react";
 import { PinStateFields } from "@/components/PinStateFields";
 import { Button, Field, inputClass } from "@/components/ui";
 import { formatInr } from "@/lib/format";
-import { checkEligibility, type CheckState } from "./actions";
+import { checkEligibility, type CheckResult, type CheckState } from "./actions";
 
 /** `staff`: an employee or admin is filling it in for a customer, so the wording speaks about the customer. */
 export function CheckForm({
@@ -25,7 +25,7 @@ export function CheckForm({
 
   const [, startTransition] = useTransition();
 
-  if (state.kind === "result") return staff ? <StaffResult state={state} /> : <Result state={state} />;
+  if (state.kind === "result") return <ResultCard result={state.result} staff={staff} bureauLabel={bureauLabel} />;
 
   // Submit without React's automatic form reset so values survive validation errors. The form keeps its
   // action too, so it still posts if it's submitted before the page's script has loaded.
@@ -131,87 +131,166 @@ export function CheckForm({
   );
 }
 
-function Result({ state }: { state: Extract<CheckState, { kind: "result" }> }) {
-  const firstName = state.name.split(" ")[0];
-  const again = (
-    <button
-      onClick={() => window.location.reload()}
-      className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-navy-700 hover:text-navy-900"
-    >
-      <RotateCcw className="h-4 w-4" /> Check another applicant
-    </button>
-  );
+const DECISION = {
+  APPROVED: {
+    label: "Pre-approved",
+    Icon: BadgeCheck,
+    box: "bg-emerald-50 ring-emerald-200",
+    icon: "bg-emerald-600",
+    title: "text-emerald-900",
+    text: "text-emerald-800",
+  },
+  DECLINED: {
+    label: "Not approved",
+    Icon: CircleX,
+    box: "bg-rose-50 ring-rose-200",
+    icon: "bg-rose-600",
+    title: "text-rose-900",
+    text: "text-rose-800",
+  },
+  ERROR: {
+    label: "Check didn't complete",
+    Icon: CircleAlert,
+    box: "bg-amber-50 ring-amber-200",
+    icon: "bg-amber-500",
+    title: "text-amber-900",
+    text: "text-amber-800",
+  },
+} as const;
 
-  if (state.status === "APPROVED") {
-    return (
-      <div className="py-4 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 ring-8 ring-emerald-50/50">
-          <BadgeCheck className="h-7 w-7 text-emerald-600" />
-        </div>
-        <h2 className="mt-5 text-xl font-semibold text-navy-900">Congratulations, {firstName}!</h2>
-        <p className="mt-1 text-sm text-slate-500">You are pre-approved for a credit limit of up to</p>
-        <p className="mt-4 text-4xl font-semibold tracking-tight text-navy-900">{formatInr(state.approvedLimit)}</p>
-        <p className="mx-auto mt-4 max-w-xs text-xs text-slate-500">
-          Our team will contact you on your registered mobile number to complete the process.
-        </p>
-        {again}
-      </div>
-    );
-  }
+/** The outcome with the score and the figures behind it. `staff` words it about the customer instead of to them. */
+function ResultCard({ result, staff, bureauLabel }: { result: CheckResult; staff: boolean; bureauLabel: string }) {
+  const d = DECISION[result.status];
+  const failed = result.status === "ERROR";
+  const summary =
+    result.status === "APPROVED"
+      ? staff
+        ? "The customer meets this offer's criteria."
+        : "Our team will contact you on your mobile number to complete the process."
+      : result.status === "DECLINED"
+        ? staff
+          ? "The customer doesn't meet this offer's criteria right now."
+          : "You don't meet this offer's criteria right now. You can check again later."
+        : result.mismatch
+          ? staff
+            ? `The details don't match ${bureauLabel}'s records. Check the name, PAN, date of birth and mobile number with the customer and try again.`
+            : `Some of your details don't match ${bureauLabel}'s records. Please check your name, PAN, date of birth and mobile number, and try again.`
+          : staff
+            ? "The credit report couldn't be fetched just now. Please try again in a little while."
+            : "We couldn't fetch your credit report just now. Please try again in a little while.";
 
   return (
-    <div className="py-4 text-center">
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-slate-100">
-        <CircleAlert className="h-7 w-7 text-slate-500" />
+    <div className="space-y-3">
+      <div className={`flex items-start gap-3 rounded-xl px-4 py-3 ring-1 ${d.box}`}>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${d.icon}`}>
+          <d.Icon className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          <h2 className={`text-base font-semibold ${d.title}`}>{d.label}</h2>
+          <p className={`mt-0.5 text-sm ${d.text}`}>{summary}</p>
+        </div>
       </div>
-      <h2 className="mt-5 text-xl font-semibold text-navy-900">
-        {state.status === "ERROR" ? "We couldn't complete your check" : `Thank you, ${firstName}`}
-      </h2>
-      <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500">
-        {state.status === "ERROR"
-          ? state.mismatch
-            ? "Some of your details don't match the credit bureau's records. Please check your name, PAN, date of birth and mobile number, and try again."
-            : "We couldn't fetch your credit report just now. Please try again in a little while."
-          : "You are not pre-approved for this offer right now. You can check again later."}
+
+      {result.status === "APPROVED" && (
+        <div className="rounded-xl bg-navy-900 px-4 py-4 text-center text-white">
+          <p className="text-xs uppercase tracking-wide text-navy-200">Credit limit up to</p>
+          <p className="mt-1 text-3xl font-semibold tracking-tight">{formatInr(result.approvedLimit)}</p>
+        </div>
+      )}
+
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-slate-200 px-4 py-3">
+        <Detail label="Name" wide>
+          {result.name}
+        </Detail>
+        <Detail label="Mobile">{result.mobile}</Detail>
+        <Detail label="PAN">{result.panMasked}</Detail>
+      </dl>
+
+      {!failed && (
+        <div className="rounded-xl border border-slate-200 px-4 py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-xs font-medium text-slate-500">{bureauLabel} credit score</p>
+            {result.score !== null && (
+              <p className="text-navy-900">
+                <span className="text-2xl font-semibold tracking-tight">{result.score}</span>
+                <span className="text-xs text-slate-400"> / 900</span>
+              </p>
+            )}
+          </div>
+          {result.score !== null ? <ScoreBar score={result.score} /> : <p className="mt-1 text-sm text-slate-700">No score available</p>}
+          {(result.existingEmi !== null || result.monthlyIncome !== null || result.dtiPct !== null) && (
+            <dl className="mt-3 grid grid-cols-3 gap-3 border-t border-slate-100 pt-3">
+              {result.existingEmi !== null && <Detail label="Existing EMIs">{formatInr(result.existingEmi)}/mo</Detail>}
+              {result.monthlyIncome !== null && <Detail label="Monthly income">{formatInr(result.monthlyIncome)}</Detail>}
+              {result.dtiPct !== null && <Detail label="FOIR">{result.dtiPct}%</Detail>}
+            </dl>
+          )}
+        </div>
+      )}
+
+      {result.status !== "APPROVED" && result.reasons.length > 0 && (
+        <div className="rounded-xl border border-slate-200 px-4 py-3">
+          <p className="text-xs font-medium text-slate-500">{failed ? "What went wrong" : "Why it wasn't approved"}</p>
+          <ul className="mt-2 space-y-1.5">
+            {result.reasons.map((reason) => (
+              <li key={reason} className="flex gap-2 text-sm text-slate-700">
+                {failed ? (
+                  <CircleAlert className="h-4 w-4 shrink-0 translate-y-0.5 text-amber-500" />
+                ) : (
+                  <CircleX className="h-4 w-4 shrink-0 translate-y-0.5 text-rose-500" />
+                )}
+                <span className="min-w-0 break-words">{reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <p className="text-center text-xs text-slate-400">
+        Checked {result.checkedAt}
+        {result.bureauRef && ` · ${bureauLabel} ref ${result.bureauRef}`}
       </p>
-      {again}
+
+      <div className="pt-1 text-center">
+        <button
+          onClick={() => window.location.reload()}
+          className={
+            staff
+              ? "inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-navy-800"
+              : "inline-flex items-center gap-1.5 text-sm font-medium text-navy-700 hover:text-navy-900"
+          }
+        >
+          <RotateCcw className="h-4 w-4" /> {staff ? "Check another customer" : "Check another applicant"}
+        </button>
+      </div>
     </div>
   );
 }
 
-/** The result as an employee sees it: about the customer, not addressed to them. */
-function StaffResult({ state }: { state: Extract<CheckState, { kind: "result" }> }) {
-  const approved = state.status === "APPROVED";
+function Detail({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="py-4 text-center">
-      <div
-        className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${approved ? "bg-emerald-50 ring-8 ring-emerald-50/50" : "bg-slate-100"}`}
-      >
-        {approved ? <BadgeCheck className="h-7 w-7 text-emerald-600" /> : <CircleAlert className="h-7 w-7 text-slate-500" />}
+    <div className={`min-w-0 ${wide ? "col-span-2" : ""}`}>
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="mt-0.5 truncate text-sm font-medium text-slate-900">{children}</dd>
+    </div>
+  );
+}
+
+/** Where the score sits on the 300–900 scale. */
+function ScoreBar({ score }: { score: number }) {
+  const pct = Math.min(100, Math.max(0, ((score - 300) / 600) * 100));
+  return (
+    <div className="mt-3">
+      <div className="relative h-2 rounded-full bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-500">
+        <span
+          className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-navy-900 shadow"
+          style={{ left: `${pct}%` }}
+        />
       </div>
-      <p className="mt-5 text-sm text-slate-500">{state.name}</p>
-      <h2 className="mt-1 text-xl font-semibold text-navy-900">
-        {approved ? "Eligible" : state.status === "DECLINED" ? "Not eligible for this offer" : "Check didn't complete"}
-      </h2>
-      {approved && (
-        <>
-          <p className="mt-3 text-sm text-slate-500">Pre-approved for a credit limit of up to</p>
-          <p className="mt-1 text-4xl font-semibold tracking-tight text-navy-900">{formatInr(state.approvedLimit)}</p>
-        </>
-      )}
-      {state.status === "ERROR" && (
-        <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500">
-          {state.mismatch
-            ? "The details don't match the credit bureau's records. Check the name, PAN, date of birth and mobile number with the customer and try again."
-            : "The credit report couldn't be fetched just now. Please try again in a little while."}
-        </p>
-      )}
-      <button
-        onClick={() => window.location.reload()}
-        className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-navy-800"
-      >
-        <RotateCcw className="h-4 w-4" /> Check another customer
-      </button>
+      <div className="mt-1 flex justify-between text-[11px] text-slate-400">
+        <span>300</span>
+        <span>900</span>
+      </div>
     </div>
   );
 }

@@ -6,12 +6,31 @@ import { checkAccess } from "@/lib/check-access";
 import { db } from "@/lib/db";
 import { programAvailability, runEligibilityCheck } from "@/lib/eligibility";
 import { rateLimit } from "@/lib/rate-limit";
-import { applicantSchemaFor } from "@/lib/validation";
+import { formatDateTime } from "@/lib/format";
+import { applicantSchemaFor, maskPan, type ApplicantInput } from "@/lib/validation";
+
+/** What the result card shows. It goes to whoever filled in the form, applicant or staff. */
+export type CheckResult = {
+  status: "APPROVED" | "DECLINED" | "ERROR";
+  name: string;
+  mobile: string;
+  panMasked: string;
+  score: number | null;
+  approvedLimit: number;
+  existingEmi: number | null;
+  dtiPct: number | null;
+  monthlyIncome: number | null;
+  /** Why it wasn't approved. For a failed check, the technical cause, sent to signed-in staff only. */
+  reasons: string[];
+  mismatch: boolean;
+  bureauRef: string | null;
+  checkedAt: string;
+};
 
 export type CheckState =
   | { kind: "idle" }
   | { kind: "invalid"; errors: Record<string, string>; values: Record<string, string> }
-  | { kind: "result"; status: "APPROVED" | "DECLINED" | "ERROR"; approvedLimit: number; name: string; mismatch?: boolean }
+  | { kind: "result"; result: CheckResult }
   | { kind: "unavailable"; message: string };
 
 export async function checkEligibility(slug: string, _prev: CheckState, formData: FormData): Promise<CheckState> {
@@ -64,6 +83,26 @@ export async function checkEligibility(slug: string, _prev: CheckState, formData
     return { kind: "unavailable", message: "Eligibility checks for this offer aren't available yet. Please try again later." };
   }
 
-  const outcome = await runEligibilityCheck(program, parsed.data, "LINK", checker?.id ?? null);
-  return { kind: "result", status: outcome.status, approvedLimit: outcome.approvedLimit, name: parsed.data.name, mismatch: outcome.mismatch };
+  const input: ApplicantInput = parsed.data;
+  const outcome = await runEligibilityCheck(program, input, "LINK", checker?.id ?? null);
+  const failed = outcome.status === "ERROR";
+  return {
+    kind: "result",
+    result: {
+      status: outcome.status,
+      name: input.name,
+      mobile: input.mobile,
+      panMasked: maskPan(input.pan),
+      score: outcome.score,
+      approvedLimit: outcome.approvedLimit,
+      existingEmi: outcome.existingEmi,
+      dtiPct: outcome.dtiPct,
+      monthlyIncome: input.monthlyIncome ?? null,
+      // A failed check's cause can name internal setup ("credentials not configured"), so applicants don't get it.
+      reasons: failed && !checker ? [] : outcome.reasons,
+      mismatch: Boolean(outcome.mismatch),
+      bureauRef: outcome.bureauRef,
+      checkedAt: formatDateTime(outcome.checkedAt),
+    },
+  };
 }
