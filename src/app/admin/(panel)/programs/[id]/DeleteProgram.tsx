@@ -18,7 +18,7 @@ export function DeleteProgram({ id, name, checks }: { id: string; name: string; 
           message: (
             <>
               This also deletes its {checks} eligibility check record(s) and can&apos;t be undone. To stop new checks only,
-              untick &ldquo;Link is active&rdquo; instead.
+              turn off &ldquo;Accept applications&rdquo; instead.
             </>
           ),
           confirmLabel: "Delete program",

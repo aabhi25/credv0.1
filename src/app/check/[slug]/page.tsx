@@ -16,18 +16,22 @@ import { needsIncome } from "@/lib/validation";
 type Props = { params: Promise<{ slug: string }> };
 
 async function getProgram(slug: string) {
-  const program = await db.program.findUnique({ where: { slug }, include: { organization: { select: { active: true } } } });
-  return program?.active && program.organization.active ? program : null;
+  return db.program.findUnique({ where: { slug }, include: { organization: { select: { active: true } } } });
 }
+
+/** A paused program (or a suspended organization) keeps its link, but it takes no checks. */
+const isOpen = (program: NonNullable<Awaited<ReturnType<typeof getProgram>>>) => program.active && program.organization.active;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const program = await getProgram((await params).slug);
-  return { title: program ? `Check your pre-approval — ${program.name}` : "Link not found" };
+  if (!program) return { title: "Link not found" };
+  return { title: isOpen(program) ? `Check your pre-approval — ${program.name}` : `Not open right now — ${program.name}` };
 }
 
 export default async function CheckPage({ params }: Props) {
   const program = await getProgram((await params).slug);
   if (!program) notFound();
+  if (!isOpen(program)) return <PausedPage category={program.category} staff={(await getSessionUser())?.role === "EMPLOYEE"} />;
   const user = await getSessionUser();
   const access = checkAccess(program, user);
   const severalPrograms = user?.role === "EMPLOYEE" && user.programIds.length > 1;
@@ -115,6 +119,39 @@ export default async function CheckPage({ params }: Props) {
                 Eligibility checks for this offer aren&apos;t open yet. Please check back later or contact the lender.
               </p>
             </div>
+          )}
+        </div>
+        <p className="mt-6 text-center text-xs text-slate-400">{APP_NAME} · Secure eligibility check</p>
+      </main>
+    </div>
+  );
+}
+
+function PausedPage({ category, staff }: { category: string; staff: boolean }) {
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <div className="bg-navy-900 pb-32 pt-12">
+        <div className="mx-auto max-w-xl px-4 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20">
+            <LogoMark className="h-7 w-7" />
+          </div>
+          <p className="mt-5 text-xs font-semibold uppercase tracking-[0.2em] text-gold-400">{category}</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Check your pre-approval</h1>
+        </div>
+      </div>
+      <main className="mx-auto -mt-24 max-w-md px-4 pb-16">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xl shadow-navy-900/5 sm:p-8">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
+            <Clock className="h-6 w-6 text-slate-500" />
+          </div>
+          <h2 className="mt-4 text-lg font-semibold text-navy-900">This offer isn&apos;t open right now</h2>
+          <p className="mx-auto mt-1 max-w-xs text-sm text-slate-500">
+            Eligibility checks for it are paused. Please check again later.
+          </p>
+          {staff && (
+            <Link href="/staff" className="mt-5 inline-block text-sm font-medium text-navy-700 hover:text-navy-900">
+              Back to my programs
+            </Link>
           )}
         </div>
         <p className="mt-6 text-center text-xs text-slate-400">{APP_NAME} · Secure eligibility check</p>

@@ -48,6 +48,15 @@ export async function saveProgram(
   redirect(`/admin/programs/${created.id}`);
 }
 
+/** Pauses or reopens a program's link. Its rules, link and past checks are kept either way. */
+export async function setProgramActive(id: string, active: boolean): Promise<{ error?: string }> {
+  const { organizationId } = await requireAdmin();
+  const { count } = await db.program.updateMany({ where: { id, organizationId }, data: { active: Boolean(active) } });
+  if (!count) return { error: "Program not found" };
+  revalidatePath("/admin", "layout");
+  return {};
+}
+
 export async function deleteProgram(id: string) {
   const { organizationId } = await requireAdmin();
   // Its applicants are deleted with it.

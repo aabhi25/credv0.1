@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { Lock, Plus } from "lucide-react";
 import { CopyLink } from "@/components/CopyLink";
-import { ActiveBadge, BureauStatusBadge, Card, PageIntro, Pill, primaryLinkClass } from "@/components/ui";
+import { BureauStatusBadge, Card, PageIntro, Pill, primaryLinkClass } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { BUREAU_LABELS, type BureauCode } from "@/lib/bureaus";
 import { orgBureauStatuses } from "@/lib/org-bureaus";
 import { db } from "@/lib/db";
 import { formatInr } from "@/lib/format";
 import { getBaseUrl } from "@/lib/url";
+import { ProgramActiveSwitch } from "./ProgramActiveSwitch";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export default async function ProgramsPage() {
 
       <div className="grid gap-3 md:grid-cols-2">
         {programs.map((p) => (
-          <Card key={p.id} className="flex flex-col p-5">
+          <Card key={p.id} className={`flex flex-col p-5 ${p.active ? "" : "bg-slate-50/70"}`}>
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-gold-500">{p.category}</p>
@@ -41,7 +42,7 @@ export default async function ProgramsPage() {
                   {p.name}
                 </Link>
               </div>
-              <ActiveBadge active={p.active} on="Active" off="Paused" />
+              <ProgramActiveSwitch id={p.id} name={p.name} active={p.active} />
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <Pill>{BUREAU_LABELS[p.bureau as BureauCode] ?? p.bureau}</Pill>
