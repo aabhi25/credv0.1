@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { parseReasons } from "@/lib/eligibility";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { daysLabel } from "@/lib/retention-options";
+import { ApplicantSelection, DeleteSelected, SelectAllBox, SelectBox } from "./ApplicantSelection";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,9 @@ const PAGE_SIZE = 50;
 type SearchParams = Promise<{ program?: string; status?: string; q?: string; by?: string; page?: string }>;
 
 export default async function ApplicantsPage({ searchParams }: { searchParams: SearchParams }) {
-  const { organizationId } = await requireAdmin();
+  const { organizationId, viewingAsSuperadmin } = await requireAdmin();
+  // Only a superadmin (e.g. clearing test checks) can delete applicants.
+  const canDelete = viewingAsSuperadmin;
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page) || 1);
   const where = applicantWhere(organizationId, sp);
@@ -44,7 +47,7 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
     return params.toString();
   };
 
-  return (
+  const content = (
     <div className="space-y-6">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
         <form className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
@@ -91,10 +94,13 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
             </Chip>
           ))}
         </div>
-        <p className="text-sm text-slate-500">
-          {total} check(s) · <span className="text-emerald-700">{eligibleCount} eligible</span>
-          {org?.retentionDays && <> · Details are deleted automatically {daysLabel(org.retentionDays)} after each check</>}
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-slate-500">
+            {total} check(s) · <span className="text-emerald-700">{eligibleCount} eligible</span>
+            {org?.retentionDays && <> · Details are deleted automatically {daysLabel(org.retentionDays)} after each check</>}
+          </p>
+          {canDelete && <DeleteSelected />}
+        </div>
       </div>
 
       <Card className="overflow-hidden">
@@ -102,6 +108,11 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
           <table className="w-full whitespace-nowrap text-sm">
             <thead className="border-b border-slate-100 text-left text-xs text-slate-500">
               <tr>
+                {canDelete && (
+                  <th className="w-8 py-2.5 pl-4">
+                    <SelectAllBox />
+                  </th>
+                )}
                 <th className="px-4 py-2.5 font-medium">Applicant</th>
                 <th className="px-4 py-2.5 font-medium">Mobile</th>
                 <th className="px-4 py-2.5 font-medium">Program</th>
@@ -117,6 +128,11 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
                 const reasons = parseReasons(c.reasons);
                 return (
                   <tr key={c.id} className="align-top hover:bg-slate-50/60">
+                    {canDelete && (
+                      <td className="py-3 pl-4">
+                        <SelectBox id={c.id} name={c.name} />
+                      </td>
+                    )}
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-900">{c.name}</div>
                       <div className="font-mono text-xs text-slate-500">
@@ -145,7 +161,7 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
               })}
               {checks.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={canDelete ? 9 : 8} className="px-4 py-12 text-center text-slate-500">
                     No applicants match these filters.
                   </td>
                 </tr>
@@ -175,4 +191,6 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
       </Card>
     </div>
   );
+
+  return canDelete ? <ApplicantSelection pageIds={checks.map((c) => c.id)}>{content}</ApplicantSelection> : content;
 }
