@@ -45,6 +45,8 @@ export type CheckOutcome = {
   dtiPct: number | null;
   /** The bureau's report reference, for its support team. */
   bureauRef: string | null;
+  /** Whether the full credit report was saved with the check. */
+  hasReport: boolean;
   checkedAt: Date;
 };
 
@@ -126,6 +128,7 @@ export async function runEligibilityCheck(
     if (!(err instanceof BureauError)) console.error("Bureau request failed", err);
   }
 
+  const sealedReport = sealReport(report?.details);
   const check = await db.eligibilityCheck.create({
     data: {
       programId: program.id,
@@ -141,7 +144,7 @@ export async function runEligibilityCheck(
       monthlyIncome: input.monthlyIncome ?? null,
       existingEmi: report?.existingEmi ?? null,
       bureauRef: report?.bureauRef ?? null,
-      report: sealReport(report?.details),
+      report: sealedReport,
       status,
       reasons: JSON.stringify(reasons),
       approvedLimit,
@@ -161,6 +164,7 @@ export async function runEligibilityCheck(
     existingEmi: check.existingEmi,
     dtiPct,
     bureauRef: check.bureauRef,
+    hasReport: sealedReport !== null,
     checkedAt: check.createdAt,
   };
 }

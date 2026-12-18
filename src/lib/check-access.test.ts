@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkAccess } from "./check-access";
+import { checkAccess, reportPath } from "./check-access";
 
 const program = (employeesOnly: boolean) => ({ id: "p1", organizationId: "org1", employeesOnly });
 const user = (over: Record<string, unknown>) =>
@@ -44,4 +44,17 @@ test("an employee with several programs can use each of them", () => {
 test("an employee still on a temporary password must change it first", () => {
   assert.deepEqual(checkAccess(program(true), user({ mustChangePassword: true })), { ok: false, reason: "CHANGE_PASSWORD" });
   assert.deepEqual(checkAccess(program(false), user({ mustChangePassword: true })), { ok: false, reason: "CHANGE_PASSWORD" });
+});
+
+test("the full report link goes only to the employee credited with the check, or the organization's admins", () => {
+  assert.equal(reportPath(null, null, "org1", "c1"), null);
+  assert.equal(reportPath(user({}), "u1", "org1", "c1"), "/staff/checks/c1");
+  assert.equal(reportPath(user({}), null, "org1", "c1"), null, "an employee not credited, e.g. not given the program");
+  assert.equal(reportPath(user({}), "u2", "org1", "c1"), null);
+  assert.equal(reportPath(user({ organizationId: "org2" }), "u1", "org1", "c1"), null);
+  assert.equal(reportPath(user({ role: "ADMIN", programIds: [] }), null, "org1", "c1"), "/admin/applicants/c1");
+  assert.equal(reportPath(user({ role: "ADMIN", organizationId: "org2" }), null, "org1", "c1"), null);
+  const viewing = user({ role: "SUPERADMIN", organizationId: null, programIds: [], viewingOrganizationId: "org1" });
+  assert.equal(reportPath(viewing, null, "org1", "c1"), "/admin/applicants/c1");
+  assert.equal(reportPath(user({ role: "SUPERADMIN", organizationId: null, viewingOrganizationId: null }), null, "org1", "c1"), null);
 });

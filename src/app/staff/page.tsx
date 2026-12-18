@@ -67,9 +67,14 @@ export default async function StaffHome({ searchParams }: { searchParams: Promis
           </p>
         </div>
       )}
-      <form action={logout} className="mt-6 text-center">
-        <button className="text-sm font-medium text-slate-500 hover:text-navy-900">Sign out</button>
-      </form>
+      <div className="mt-6 flex items-center justify-center gap-5 text-sm font-medium">
+        <Link href="/staff/checks" className="text-navy-700 hover:text-navy-900">
+          My checks
+        </Link>
+        <form action={logout}>
+          <button className="text-slate-500 hover:text-navy-900">Sign out</button>
+        </form>
+      </div>
     </StaffCard>
   );
 }

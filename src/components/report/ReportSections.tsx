@@ -116,6 +116,28 @@ function HistoryGrid({ history }: { history: ReportMonth[] }) {
   );
 }
 
+const LATE_TONES = new Set<PaymentTone>(["late", "serious", "default"]);
+const SHOWN_LATE_MONTHS = 12;
+
+/** The late or missed months in words, so they're seen without scrolling the grid on a phone. */
+function LateMonths({ history }: { history: ReportMonth[] }) {
+  const late = history.filter((m) => LATE_TONES.has(m.tone));
+  if (late.length === 0) {
+    return history.some((m) => m.tone === "ok") ? <p className="text-sm text-emerald-700">On time in every month reported.</p> : null;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-sm text-slate-700">
+      <span>Late or missed:</span>
+      {late.slice(0, SHOWN_LATE_MONTHS).map((m) => (
+        <Chip key={`${m.year}-${m.month}`} className={TONE_CLASS[m.tone]}>
+          {MONTHS[m.month - 1]} {m.year} · {m.code}
+        </Chip>
+      ))}
+      {late.length > SHOWN_LATE_MONTHS && <span className="text-xs text-slate-500">and {late.length - SHOWN_LATE_MONTHS} more</span>}
+    </div>
+  );
+}
+
 function Legend() {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-500">
@@ -202,6 +224,7 @@ function AccountCard({ account: a, rules }: { account: ReportAccount; rules: Rul
         {a.history.length > 0 ? (
           <div className="space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Payment history</h4>
+            <LateMonths history={a.history} />
             <HistoryGrid history={a.history} />
           </div>
         ) : (

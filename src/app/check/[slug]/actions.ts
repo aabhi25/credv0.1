@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { getSessionUser } from "@/lib/auth";
-import { checkAccess } from "@/lib/check-access";
+import { checkAccess, reportPath } from "@/lib/check-access";
 import { db } from "@/lib/db";
 import { programAvailability, runEligibilityCheck } from "@/lib/eligibility";
 import { rateLimit } from "@/lib/rate-limit";
@@ -25,6 +25,8 @@ export type CheckResult = {
   mismatch: boolean;
   bureauRef: string | null;
   checkedAt: string;
+  /** The full credit report, for the employee who ran the check or an admin. Never for applicants. */
+  reportUrl: string | null;
 };
 
 export type CheckState =
@@ -58,7 +60,8 @@ export async function checkEligibility(slug: string, _prev: CheckState, formData
   }
   if (!parsed.success || Object.keys(errors).length) return { kind: "invalid", errors, values };
 
-  const access = checkAccess(program, await getSessionUser());
+  const user = await getSessionUser();
+  const access = checkAccess(program, user);
   if (!access.ok) {
     return {
       kind: "unavailable",
@@ -103,6 +106,7 @@ export async function checkEligibility(slug: string, _prev: CheckState, formData
       mismatch: Boolean(outcome.mismatch),
       bureauRef: outcome.bureauRef,
       checkedAt: formatDateTime(outcome.checkedAt),
+      reportUrl: outcome.hasReport ? reportPath(user, checker?.id ?? null, program.organizationId, outcome.id) : null,
     },
   };
 }

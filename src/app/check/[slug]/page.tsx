@@ -77,6 +77,11 @@ export default async function CheckPage({ params }: Props) {
                   My programs
                 </Link>
               )}
+              {user?.role === "EMPLOYEE" && (
+                <Link href="/staff/checks" className="hover:text-white">
+                  My checks
+                </Link>
+              )}
               <Link href={`/staff/password?next=/check/${program.slug}`} className="hover:text-white">
                 Change password
               </Link>

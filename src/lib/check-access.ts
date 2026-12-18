@@ -31,3 +31,16 @@ export function checkAccess(
   if (allowed) return { ok: true, checker: { id: allowed.id, name: allowed.name } };
   return { ok: false, reason: user ? "NOT_YOURS" : "SIGN_IN" };
 }
+
+/**
+ * Where the person who just ran a check can read its full report: the employee it's credited to,
+ * or an admin of the organization (a superadmin viewing it as its admin too). Null for anyone else,
+ * including applicants on the link. Matches who the report pages let in.
+ */
+export function reportPath(user: SessionUser | null, checkerId: string | null, organizationId: string, checkId: string): string | null {
+  if (!user) return null;
+  if (user.role === "EMPLOYEE") return checkerId === user.id && user.organizationId === organizationId ? `/staff/checks/${checkId}` : null;
+  const orgAdmin = user.role === "ADMIN" && user.organizationId === organizationId;
+  const viewingAsAdmin = user.role === "SUPERADMIN" && user.viewingOrganizationId === organizationId;
+  return orgAdmin || viewingAsAdmin ? `/admin/applicants/${checkId}` : null;
+}

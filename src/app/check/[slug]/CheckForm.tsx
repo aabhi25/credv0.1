@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useTransition, type FormEvent, type ReactNode } from "react";
-import { BadgeCheck, CircleAlert, CircleX, Loader2, Lock, RotateCcw } from "lucide-react";
+import { BadgeCheck, CircleAlert, CircleX, FileText, Loader2, Lock, RotateCcw } from "lucide-react";
 import { PinStateFields } from "@/components/PinStateFields";
 import { ScoreBar } from "@/components/ScoreBar";
 import { Button, Field, inputClass } from "@/components/ui";
@@ -245,6 +245,15 @@ function ResultCard({ result, staff, bureauLabel }: { result: CheckResult; staff
             ))}
           </ul>
         </div>
+      )}
+
+      {result.reportUrl && (
+        <a
+          href={result.reportUrl}
+          className="flex items-center justify-center gap-1.5 rounded-lg border border-navy-200 px-4 py-2.5 text-sm font-medium text-navy-800 hover:bg-navy-50"
+        >
+          <FileText className="h-4 w-4" /> View full credit report
+        </a>
       )}
 
       <p className="text-center text-xs text-slate-400">
