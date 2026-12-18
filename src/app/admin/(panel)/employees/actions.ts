@@ -6,6 +6,7 @@ import { fieldErrors, loginIdSchema, loginIdTaken, nameSchema, passwordSchema } 
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hasRunChecks } from "@/lib/employees";
+import { forgetLoginFailures } from "@/lib/login-limit";
 import { hashPassword } from "@/lib/password";
 
 export type EmployeeFormState = { errors?: Record<string, string>; ok?: string };
@@ -92,10 +93,11 @@ export async function resetEmployeePassword(id: string, _prev: EmployeeFormState
   const parsed = passwordSchema.safeParse(formData.get("password"));
   if (!parsed.success) return { errors: { password: parsed.error.issues[0].message } };
 
-  await db.adminUser.update({
+  const { email } = await db.adminUser.update({
     where: { id },
     data: { passwordHash: await hashPassword(parsed.data), mustChangePassword: true, sessionVersion: { increment: 1 } },
   });
+  forgetLoginFailures(email);
   refresh();
   return { ok: "Password reset" };
 }

@@ -11,6 +11,7 @@ import { INQUIRY_PURPOSES } from "@/lib/bureaus/codes";
 import { BUREAUS, CREDENTIAL_FIELDS, INTEGRATED_BUREAUS, type BureauCode, type ReportTrace } from "@/lib/bureaus/types";
 import { db } from "@/lib/db";
 import { credentialsComplete, loadBureauCredentials } from "@/lib/org-bureaus";
+import { forgetLoginFailures } from "@/lib/login-limit";
 import { addDefaultPrograms } from "@/lib/org-programs";
 import { hashPassword } from "@/lib/password";
 import { countExpiredApplicants, setRetention } from "@/lib/retention";
@@ -149,6 +150,7 @@ export async function updateUser(userId: string, _prev: FormState, formData: For
       ...(newPassword && { passwordHash: await hashPassword(newPassword), sessionVersion: { increment: 1 } }),
     },
   });
+  if (newPassword) forgetLoginFailures(parsed.data.email);
   revalidatePath("/superadmin", "layout");
   return { ok: newPassword ? "Saved. Password changed and existing sessions signed out." : "Saved" };
 }

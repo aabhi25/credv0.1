@@ -6,6 +6,7 @@ import { passwordSchema, safeNext } from "@/lib/accounts";
 import { getSessionUser, homeFor } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { forgetLoginFailures } from "@/lib/login-limit";
 import { rateLimit } from "@/lib/rate-limit";
 import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/session";
 
@@ -38,6 +39,7 @@ export async function changePassword(_prev: PasswordState, formData: FormData): 
     where: { id: user.id },
     data: { passwordHash: await hashPassword(password), mustChangePassword: false, sessionVersion: { increment: 1 } },
   });
+  forgetLoginFailures(updated.email);
   (await cookies()).set(SESSION_COOKIE, await createSessionToken(updated.id, updated.sessionVersion), sessionCookieOptions);
   redirect(safeNext(formData.get("next")) ?? homeFor(user.role));
 }
