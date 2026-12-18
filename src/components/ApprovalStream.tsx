@@ -4,7 +4,7 @@ import { parseReasons } from "@/lib/eligibility";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "./ui";
 
-type Row = EligibilityCheck & { program?: { name: string } };
+type Row = Omit<EligibilityCheck, "report"> & { program?: { name: string } };
 
 export function ApprovalStream({ checks, showProgram = true }: { checks: Row[]; showProgram?: boolean }) {
   if (!checks.length) {

@@ -143,6 +143,10 @@ model EligibilityCheck {
   monthlyIncome Int?
   existingEmi   Int? // monthly EMIs from the bureau report
   bureauRef     String? // bureau's report reference, for audit
+  // The credit report for admins to read: encrypted JSON (CreditReportDetails), ID and account numbers
+  // masked. On the same row so every deletion (auto-delete, backups) removes it. Left out of queries
+  // unless asked for (see db.ts).
+  report        String?
   status        String // APPROVED | DECLINED | ERROR
   reasons       String   @default("[]") // JSON array of strings
   approvedLimit Int      @default(0)

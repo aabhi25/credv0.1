@@ -5,6 +5,7 @@ import { loggedPull, setPullDecision } from "./bureau-pulls";
 import { db } from "./db";
 import { hasUsableCredentials, loadBureauCredentials } from "./org-bureaus";
 import { evaluate } from "./rules";
+import { encryptJson } from "./secrets";
 import { ageFrom, maskPan, parseDob, type ApplicantInput } from "./validation";
 
 export type Availability = { ok: true } | { ok: false; reason: string };
@@ -140,6 +141,7 @@ export async function runEligibilityCheck(
       monthlyIncome: input.monthlyIncome ?? null,
       existingEmi: report?.existingEmi ?? null,
       bureauRef: report?.bureauRef ?? null,
+      report: sealReport(report?.details),
       status,
       reasons: JSON.stringify(reasons),
       approvedLimit,
@@ -161,6 +163,21 @@ export async function runEligibilityCheck(
     bureauRef: check.bureauRef,
     checkedAt: check.createdAt,
   };
+}
+
+// A report this big isn't a real one; don't fill the database with it.
+const MAX_REPORT_CHARS = 5_000_000;
+
+/** The report, encrypted for storage. Saving it never fails the check. */
+function sealReport(details: BureauReport["details"]): string | null {
+  if (!details) return null;
+  try {
+    const sealed = encryptJson(details);
+    return sealed.length <= MAX_REPORT_CHARS ? sealed : null;
+  } catch (err) {
+    console.error(`Couldn't save the credit report: ${err instanceof Error ? err.message : "unknown error"}`);
+    return null;
+  }
 }
 
 export function parseReasons(raw: string): string[] {

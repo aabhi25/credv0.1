@@ -9,6 +9,10 @@ import {
   type ReportTrace,
   type Tradeline,
 } from "./types";
+import type { CreditReportDetails } from "./credit-report";
+import { DPD_BAND_TOP, isGoldLoan, SEVERE_DPD, SEVERE_STATUS, WRITE_OFF_STATUS } from "./equifax-codes";
+import { equifaxCreditReport, type EquifaxReportParts } from "./equifax-report";
+import { arr, num, obj, parseDate, str, type Json } from "./json";
 
 // Equifax India CIR 360 credit report, REST/JSON over HTTPS.
 // Spec: CIR360 Report API 1.0.0 (OpenAPI, developer.equifax.in), with field details from the
@@ -44,37 +48,8 @@ export const DEFAULT_SCOPE = DEFAULT_EQUIFAX_SCOPE;
 const REPORT_TIMEOUT_MS = 55_000;
 const TOKEN_TIMEOUT_MS = 15_000;
 
-// Payment / account status codes (spec Appendix I) we count as a serious delinquency ("default").
-const SEVERE_DPD = new Set(["90+", "120+", "180+", "360+", "540+", "720+"]);
-const SEVERE_STATUS = new Set([
-  "WOF", // written off
-  "WOAS",
-  "APWO",
-  "PWOC",
-  "PWOS",
-  "SET", // settled
-  "APS",
-  "AS",
-  "RPS",
-  "SF", // suit filed
-  "WDF", // wilful default
-  "DBT", // doubtful
-  "LOSS",
-  "SUB", // sub-standard
-  "BK", // bankruptcy
-  "FPD", // first payment default
-  "GI", // guarantee invoked
-]);
 const SEVERE_TEXT = /written[\s-]?off|settled|suit[\s-]?filed|wil+ful|doubtful|loss|sub[\s-]?standard/i;
-
-// Top of each days-past-due band (spec Appendix I), e.g. "30+" is 30–59 days.
-const DPD_BAND_TOP: Record<string, number> = {
-  "000": 0, "01+": 29, "30+": 59, "60+": 89, "90+": 119, "120+": 179, "180+": 359, "360+": 539, "540+": 719, "720+": 9999,
-};
 const SEVERE_DPD_DAYS = 9999;
-const WRITE_OFF_STATUS = new Set(["WOF", "WOAS", "APWO", "PWOC", "PWOS"]);
-// Gold loan account types (Appendix A codes 07 and 30, or their names).
-const GOLD_LOAN = /gold/i;
 
 /** Equifax name fields accept letters, space and - ' . / only, max 40 chars each. */
 function cleanName(name: string) {
@@ -132,18 +107,6 @@ export function buildEquifaxRequest(creds: HeaderCredentials, req: BureauRequest
     Score: [{ Type: "ERS", Version: "4.0" }],
   };
 }
-
-// The response is loosely typed: fields are optional and numbers arrive as strings.
-type Json = Record<string, unknown>;
-const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
-const arr = (v: unknown): Json[] => (Array.isArray(v) ? v.map(obj) : v && typeof v === "object" ? [obj(v)] : []);
-const str = (v: unknown) => (v === undefined || v === null ? "" : String(v).trim());
-const num = (v: unknown) => {
-  const s = str(v).replace(/,/g, "");
-  if (!s) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
-};
 
 function firstError(...sources: unknown[]) {
   for (const source of sources) {
@@ -281,17 +244,6 @@ function isSevereAccount(account: Json) {
   );
 }
 
-/** Parses YYYY-MM-DD or DD-MM-YYYY. */
-function parseDate(value: unknown): Date | null {
-  const v = str(value);
-  const iso = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  const dmy = v.match(/^(\d{2})-(\d{2})-(\d{4})/);
-  const [y, m, d] = iso ? [iso[1], iso[2], iso[3]] : dmy ? [dmy[3], dmy[2], dmy[1]] : [];
-  if (!y) return null;
-  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
 const monthsBetween = (from: Date, to: Date) => (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth();
 
 /** How many months before the report a payment history key is: "11-24" (MM-YY) or "2024-11". */
@@ -339,7 +291,7 @@ function toTradeline(account: Json, reportDate: Date): Tradeline {
     .sort((a, b) => a - b)[0];
 
   return {
-    goldLoan: GOLD_LOAN.test(str(account.AccountType)) || ["07", "30"].includes(str(account.AccountType)),
+    goldLoan: isGoldLoan(account),
     amount: [account.SanctionAmount, account.CreditLimit, account.HighCredit, account.DisbursedAmount].map(num).find((n) => (n ?? 0) > 0) ?? null,
     history,
     writeOff: writtenOff
@@ -379,6 +331,24 @@ function idccrParts(root: Json): ReportParts | null {
     emi: num(summary.TotalMonthlyPaymentAmount),
     writeOffs: num(summary.NoOfWriteOffs),
   };
+}
+
+/** The microfinance report's data, when Equifax sent one without an error. Shown to admins, never assessed. */
+function microfinanceData(root: Json): Json | null {
+  const report = reports(root).find(
+    (r) => isMicrofinance(r) && arr(r.Error).length === 0 && obj(r.CIRReportData).MicrofinanceAccountDetails,
+  );
+  return report ? obj(report.CIRReportData) : null;
+}
+
+/** The full report for admins to read. A problem reading it never fails the check. */
+function reportDetails(parts: EquifaxReportParts): CreditReportDetails | null {
+  try {
+    return equifaxCreditReport(parts);
+  } catch (err) {
+    console.warn(`[equifax] couldn't read the full report: ${err instanceof Error ? err.name : "unknown error"}`);
+    return null;
+  }
 }
 
 export function parseEquifaxResponse(body: unknown): BureauReport {
@@ -430,15 +400,24 @@ export function parseEquifaxResponse(body: unknown): BureauReport {
       return date !== null && reportDate.getTime() - date.getTime() <= 30 * 86_400_000;
     }).length;
 
+  const bureauRef = str(header.ReportOrderNO) || str(parts.header.ReportOrderNO) || null;
   return {
     // HitCode 00 = no credit file; "0" too, since the CIR 360 API sends it as a number.
     hit: hitCode ? !/^0+$/.test(hitCode) : parts.accounts.length > 0 || score !== null,
     score,
     existingEmi: Math.round(parts.emi ?? emiFromAccounts),
     defaults: Math.max(severeAccounts, parts.writeOffs ?? 0),
-    bureauRef: str(header.ReportOrderNO) || str(parts.header.ReportOrderNO) || null,
+    bureauRef,
     tradelines: parts.accounts.map((a) => toTradeline(a, reportDate)),
     enquiries30d,
+    details: reportDetails({
+      data: parts.data,
+      summary: parts.summary,
+      accounts: parts.accounts,
+      microfinance: microfinanceData(root),
+      reportDate,
+      reference: bureauRef,
+    }),
   };
 }
 

@@ -1,8 +1,13 @@
 import { PrismaClient, type Prisma } from "@prisma/client";
 
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+function createClient() {
+  // Credit reports are large and sensitive: only the report page asks for them (omit: { report: false }).
+  return new PrismaClient({ omit: { eligibilityCheck: { report: true } } });
+}
 
-export const db = globalForPrisma.prisma ?? new PrismaClient();
+const globalForPrisma = globalThis as unknown as { prisma?: ReturnType<typeof createClient> };
+
+export const db = globalForPrisma.prisma ?? createClient();
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
 

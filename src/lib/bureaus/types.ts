@@ -1,5 +1,7 @@
 // Client-safe bureau types and constants. Server-only code lives in index.ts and the adapters.
 
+import type { CreditReportDetails } from "./credit-report";
+
 export const BUREAUS = ["EQUIFAX", "CIBIL", "CRIF", "EXPERIAN"] as const;
 export type BureauCode = (typeof BUREAUS)[number];
 
@@ -64,6 +66,8 @@ export type BureauReport = {
   tradelines: Tradeline[];
   /** Credit enquiries in the 30 days before this report. */
   enquiries30d: number;
+  /** The report itself, for admins to read. Null when there's none or it couldn't be read. */
+  details?: CreditReportDetails | null;
 };
 
 /** Result of checking saved credentials without pulling a credit report. */

@@ -134,7 +134,12 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
                       </td>
                     )}
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{c.name}</div>
+                      <Link
+                        href={`/admin/applicants/${c.id}`}
+                        className="font-medium text-navy-800 underline-offset-2 hover:text-navy-900 hover:underline"
+                      >
+                        {c.name}
+                      </Link>
                       <div className="font-mono text-xs text-slate-500">
                         {c.panMasked} · age {c.age}
                       </div>
