@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { APP_NAME, Logo } from "@/components/Logo";
+import { SecretInput } from "@/components/SecretInput";
 import { Button, Field, inputClass } from "@/components/ui";
 import { login } from "./actions";
 
@@ -39,7 +40,7 @@ export function LoginForm({ next }: { next: string | null }) {
             <input name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required className={inputClass} />
           </Field>
           <Field label="Password">
-            <input name="password" type="password" autoComplete="current-password" required className={inputClass} />
+            <SecretInput name="password" autoComplete="current-password" required />
           </Field>
           <Button type="submit" disabled={pending} className="w-full py-3">
             {pending ? "Signing in…" : "Sign in"}

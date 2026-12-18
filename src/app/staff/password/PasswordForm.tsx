@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Field, inputClass } from "@/components/ui";
+import { SecretInput } from "@/components/SecretInput";
+import { Button, Field } from "@/components/ui";
 import { changePassword, type PasswordState } from "./actions";
 
 export function PasswordForm({ temporary, next }: { temporary: boolean; next: string | null }) {
@@ -13,14 +14,14 @@ export function PasswordForm({ temporary, next }: { temporary: boolean; next: st
       {e.form && <div className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">{e.form}</div>}
       {!temporary && (
         <Field label="Current password" error={e.current}>
-          <input name="current" type="password" autoComplete="current-password" required className={inputClass} />
+          <SecretInput name="current" autoComplete="current-password" required />
         </Field>
       )}
       <Field label="New password" error={e.password} hint="At least 8 characters">
-        <input name="password" type="password" autoComplete="new-password" required className={inputClass} />
+        <SecretInput name="password" autoComplete="new-password" required />
       </Field>
       <Field label="New password again" error={e.again}>
-        <input name="again" type="password" autoComplete="new-password" required className={inputClass} />
+        <SecretInput name="again" autoComplete="new-password" required />
       </Field>
       <Button type="submit" disabled={pending} className="w-full py-3">
         {pending ? "Saving…" : "Save password"}

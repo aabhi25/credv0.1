@@ -5,6 +5,7 @@ import { AlertTriangle, CircleCheck, CircleX, KeyRound, Loader2, Pencil, Plus, P
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Modal";
 import { PasswordInput } from "@/components/PasswordInput";
+import { SecretInput } from "@/components/SecretInput";
 import { PinStateFields } from "@/components/PinStateFields";
 import { RetentionControl } from "@/components/RetentionControl";
 import { ActiveBadge, BureauStatusBadge, Button, Field, inputClass, Switch } from "@/components/ui";
@@ -796,15 +797,26 @@ function BureauCredentialsForm({
 
   const input = (f: CredentialField) => (
     <Field key={f.key} label={f.label} error={e[f.key]} hint={f.hint}>
-      <input
-        name={f.key}
-        type={f.secret ? "password" : "text"}
-        maxLength={f.maxLength}
-        placeholder={saved.has(f.key) ? (f.secret ? "•••••• (saved; leave blank to keep)" : "Saved; leave blank to keep") : (f.placeholder ?? "")}
-        autoComplete={f.secret ? "new-password" : "off"}
-        spellCheck={false}
-        className={`${inputClass} font-mono`}
-      />
+      {f.secret ? (
+        <SecretInput
+          name={f.key}
+          what={f.label.toLowerCase()}
+          maxLength={f.maxLength}
+          placeholder={saved.has(f.key) ? "•••••• (saved; leave blank to keep)" : (f.placeholder ?? "")}
+          autoComplete="new-password"
+          className={`${inputClass} font-mono`}
+        />
+      ) : (
+        <input
+          name={f.key}
+          type="text"
+          maxLength={f.maxLength}
+          placeholder={saved.has(f.key) ? "Saved; leave blank to keep" : (f.placeholder ?? "")}
+          autoComplete="off"
+          spellCheck={false}
+          className={`${inputClass} font-mono`}
+        />
+      )}
     </Field>
   );
 
