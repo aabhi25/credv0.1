@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { withSecureDelete } from "@/lib/db";
+import type { Page } from "@/lib/paging";
+import { applicantPage, cleanFilters, type ApplicantRow } from "./rows";
 
 const idsSchema = z.array(z.string().min(1).max(40)).min(1).max(200);
 
@@ -25,4 +27,10 @@ export async function deleteApplicants(ids: string[]): Promise<{ deleted?: numbe
   console.info(`Superadmin ${admin.id} deleted ${count} applicant check(s) of organization ${admin.organizationId}`);
   revalidatePath("/admin", "layout");
   return { deleted: count };
+}
+
+/** The next applicants as the list scrolls, with the same filters as the page. */
+export async function moreApplicants(filters: Record<string, unknown>, cursor: string): Promise<Page<ApplicantRow>> {
+  const { organizationId } = await requireAdmin();
+  return applicantPage(organizationId, cleanFilters(filters), cursor);
 }

@@ -1,47 +1,37 @@
-import Link from "next/link";
 import { Download, Search } from "lucide-react";
-import { Card, Chip, inputClass, secondaryLinkClass, StatusBadge } from "@/components/ui";
+import { Card, Chip, inputClass, secondaryLinkClass } from "@/components/ui";
 import { applicantWhere } from "@/lib/applicant-filters";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { parseReasons } from "@/lib/eligibility";
-import { formatDateTime, formatInr } from "@/lib/format";
 import { daysLabel } from "@/lib/retention-options";
-import { ApplicantSelection, DeleteSelected, SelectAllBox, SelectBox } from "./ApplicantSelection";
+import { ApplicantSelection, DeleteSelected } from "./ApplicantSelection";
+import { ApplicantTable } from "./ApplicantTable";
+import { applicantPage, cleanFilters } from "./rows";
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 50;
-
-type SearchParams = Promise<{ program?: string; status?: string; q?: string; by?: string; page?: string }>;
+type SearchParams = Promise<{ program?: string; status?: string; q?: string; by?: string }>;
 
 export default async function ApplicantsPage({ searchParams }: { searchParams: SearchParams }) {
   const { organizationId, viewingAsSuperadmin } = await requireAdmin();
   // Only a superadmin (e.g. clearing test checks) can delete applicants.
   const canDelete = viewingAsSuperadmin;
   const sp = await searchParams;
-  const page = Math.max(1, Number(sp.page) || 1);
-  const where = applicantWhere(organizationId, sp);
+  const filters = cleanFilters(sp);
+  const where = applicantWhere(organizationId, filters);
 
-  const [org, programs, people, total, checks, eligibleCount] = await Promise.all([
+  const [org, programs, people, total, first, eligibleCount] = await Promise.all([
     db.organization.findUnique({ where: { id: organizationId }, select: { retentionDays: true, employeeLogins: true } }),
     db.program.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.adminUser.findMany({ where: { organizationId, role: "EMPLOYEE" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.eligibilityCheck.count({ where }),
-    db.eligibilityCheck.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      include: { program: { select: { name: true } }, checkedBy: { select: { name: true } } },
-    }),
+    applicantPage(organizationId, filters, null),
     db.eligibilityCheck.count({ where: { ...where, status: "APPROVED" } }),
   ]);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const qs = (overrides: Record<string, string | number | undefined>) => {
     const params = new URLSearchParams();
-    for (const [k, v] of Object.entries({ program: sp.program, status: sp.status, q: sp.q, by: sp.by, ...overrides })) {
+    for (const [k, v] of Object.entries({ ...filters, ...overrides })) {
       if (v !== undefined && v !== "") params.set(k, String(v));
     }
     return params.toString();
@@ -76,7 +66,7 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
           )}
           <button className={secondaryLinkClass}>Apply</button>
         </form>
-        <a href={`/admin/applicants/export?${qs({ page: undefined })}`} className={secondaryLinkClass}>
+        <a href={`/admin/applicants/export?${qs({})}`} className={secondaryLinkClass}>
           <Download className="h-4 w-4" /> Export CSV
         </a>
       </div>
@@ -89,7 +79,7 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
             ["DECLINED", "Not eligible"],
             ["ERROR", "Error"],
           ].map(([value, label]) => (
-            <Chip key={label} href={`?${qs({ status: value, page: undefined })}`} active={(sp.status ?? "") === value}>
+            <Chip key={label} href={`?${qs({ status: value })}`} active={(sp.status ?? "") === value}>
               {label}
             </Chip>
           ))}
@@ -104,98 +94,11 @@ export default async function ApplicantsPage({ searchParams }: { searchParams: S
       </div>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full whitespace-nowrap text-sm">
-            <thead className="border-b border-slate-100 text-left text-xs text-slate-500">
-              <tr>
-                {canDelete && (
-                  <th className="w-8 py-2.5 pl-4">
-                    <SelectAllBox />
-                  </th>
-                )}
-                <th className="px-4 py-2.5 font-medium">Applicant</th>
-                <th className="px-4 py-2.5 font-medium">Mobile</th>
-                <th className="px-4 py-2.5 font-medium">Program</th>
-                <th className="px-4 py-2.5 text-right font-medium">Score</th>
-                <th className="px-4 py-2.5 text-right font-medium">FOIR</th>
-                <th className="px-4 py-2.5 font-medium">Result</th>
-                <th className="px-4 py-2.5 text-right font-medium">Limit</th>
-                <th className="px-4 py-2.5 font-medium">Checked</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {checks.map((c) => {
-                const reasons = parseReasons(c.reasons);
-                return (
-                  <tr key={c.id} className="align-top hover:bg-slate-50/60">
-                    {canDelete && (
-                      <td className="py-3 pl-4">
-                        <SelectBox id={c.id} name={c.name} />
-                      </td>
-                    )}
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/admin/applicants/${c.id}`}
-                        className="font-medium text-navy-800 underline-offset-2 hover:text-navy-900 hover:underline"
-                      >
-                        {c.name}
-                      </Link>
-                      <div className="font-mono text-xs text-slate-500">
-                        {c.panMasked} · age {c.age}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 tabular-nums text-slate-700">{c.mobile}</td>
-                    <td className="px-4 py-3">
-                      <div className="text-slate-800">{c.program.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {c.bureau} · {c.source === "BULK" ? "Bulk" : c.checkedBy ? `by ${c.checkedBy.name}` : "Link"}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{c.score ?? "—"}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{c.dtiPct != null ? `${c.dtiPct}%` : "—"}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={c.status} />
-                      {reasons.length > 0 && (
-                        <div className="mt-1 max-w-56 whitespace-normal text-xs text-slate-500">{reasons.join("; ")}</div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{c.approvedLimit ? formatInr(c.approvedLimit) : "—"}</td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{formatDateTime(c.createdAt)}</td>
-                  </tr>
-                );
-              })}
-              {checks.length === 0 && (
-                <tr>
-                  <td colSpan={canDelete ? 9 : 8} className="px-4 py-12 text-center text-slate-500">
-                    No applicants match these filters.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        {pages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm">
-            <span className="text-slate-500">
-              Page {page} of {pages}
-            </span>
-            <div className="flex gap-2">
-              {page > 1 && (
-                <Link href={`?${qs({ page: page - 1 })}`} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50">
-                  Previous
-                </Link>
-              )}
-              {page < pages && (
-                <Link href={`?${qs({ page: page + 1 })}`} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50">
-                  Next
-                </Link>
-              )}
-            </div>
-          </div>
-        )}
+        {/* A new key per filter starts the list again from the top. */}
+        <ApplicantTable key={qs({})} first={first} filters={filters} />
       </Card>
     </div>
   );
 
-  return canDelete ? <ApplicantSelection pageIds={checks.map((c) => c.id)}>{content}</ApplicantSelection> : content;
+  return canDelete ? <ApplicantSelection key={qs({})}>{content}</ApplicantSelection> : content;
 }

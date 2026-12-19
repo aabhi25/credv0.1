@@ -22,3 +22,13 @@ export function formatDateTime(date: Date): string {
     timeZone: "Asia/Kolkata",
   }).format(date);
 }
+
+/** "19 Dec 2026", Indian time. */
+export function formatDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(date);
+}
+
+/** "01:44 pm", Indian time. */
+export function formatTime(date: Date): string {
+  return new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(date);
+}

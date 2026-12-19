@@ -6,14 +6,23 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { deleteApplicants } from "./actions";
 
 type Selection = {
-  pageIds: string[];
+  /** Applicants loaded in the list so far. */
+  shownIds: string[];
+  setShownIds: (ids: string[]) => void;
   selected: Set<string>;
   toggle: (id: string) => void;
   setAll: (on: boolean) => void;
-  clear: () => void;
+  /** Deleted here, so the list drops them without reloading. */
+  deleted: Set<string>;
+  markDeleted: (ids: string[]) => void;
 };
 
 const SelectionContext = createContext<Selection | null>(null);
+
+/** The selection, or null where applicants can't be deleted. */
+export function useOptionalSelection() {
+  return useContext(SelectionContext);
+}
 
 function useSelection() {
   const s = useContext(SelectionContext);
@@ -21,9 +30,11 @@ function useSelection() {
   return s;
 }
 
-/** Ticked applicants on the current page, for a superadmin's delete. */
-export function ApplicantSelection({ pageIds, children }: { pageIds: string[]; children: ReactNode }) {
+/** Ticked applicants among those loaded, for a superadmin's delete. */
+export function ApplicantSelection({ children }: { children: ReactNode }) {
+  const [shownIds, setShownIds] = useState<string[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [deleted, setDeleted] = useState<Set<string>>(new Set());
   const toggle = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -31,23 +42,31 @@ export function ApplicantSelection({ pageIds, children }: { pageIds: string[]; c
       else next.add(id);
       return next;
     });
-  const setAll = (on: boolean) => setSelected(on ? new Set(pageIds) : new Set());
-  const clear = () => setSelected(new Set());
-  return <SelectionContext.Provider value={{ pageIds, selected, toggle, setAll, clear }}>{children}</SelectionContext.Provider>;
+  const setAll = (on: boolean) => setSelected(on ? new Set(shownIds) : new Set());
+  const markDeleted = (ids: string[]) => {
+    setDeleted((prev) => new Set([...prev, ...ids]));
+    setSelected(new Set());
+  };
+  return (
+    <SelectionContext.Provider value={{ shownIds, setShownIds, selected, toggle, setAll, deleted, markDeleted }}>
+      {children}
+    </SelectionContext.Provider>
+  );
 }
 
 const box = "h-4 w-4 rounded border-slate-300 accent-navy-900";
 
 export function SelectAllBox() {
-  const { pageIds, selected, setAll } = useSelection();
-  const all = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const { shownIds, selected, setAll } = useSelection();
+  const all = shownIds.length > 0 && shownIds.every((id) => selected.has(id));
   return (
     <input
       type="checkbox"
-      aria-label="Select all on this page"
+      aria-label="Select all loaded applicants"
+      title="Selects the applicants loaded so far"
       className={box}
       checked={all}
-      disabled={pageIds.length === 0}
+      disabled={shownIds.length === 0}
       ref={(el) => {
         if (el) el.indeterminate = selected.size > 0 && !all;
       }}
@@ -64,7 +83,7 @@ export function SelectBox({ id, name }: { id: string; name: string }) {
 }
 
 export function DeleteSelected() {
-  const { selected, clear } = useSelection();
+  const { selected, markDeleted } = useSelection();
   const confirm = useConfirm();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -85,10 +104,11 @@ export function DeleteSelected() {
     });
     if (!ok) return;
     startTransition(async () => {
-      const res = await deleteApplicants([...selected]);
+      const ids = [...selected];
+      const res = await deleteApplicants(ids);
       if (res.error) setMessage({ text: res.error, error: true });
       else {
-        clear();
+        markDeleted(ids);
         setMessage({ text: `Deleted ${res.deleted} applicant${res.deleted === 1 ? "" : "s"}.`, error: false });
       }
     });
