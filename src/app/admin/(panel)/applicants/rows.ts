@@ -45,7 +45,7 @@ export async function applicantPage(organizationId: string, filters: ApplicantFi
     age: c.age,
     mobile: c.mobile,
     program: c.program.name,
-    via: `${BUREAU_LABELS[c.bureau as BureauCode] ?? c.bureau} · ${c.source === "BULK" ? "Bulk" : c.checkedBy ? `by ${c.checkedBy.name}` : "Link"}`,
+    via: `${BUREAU_LABELS[c.bureau as BureauCode] ?? c.bureau} · ${c.source === "BULK" ? `Bulk${c.checkedBy ? ` by ${c.checkedBy.name}` : ""}` : c.checkedBy ? `by ${c.checkedBy.name}` : "Link"}`,
     score: c.score,
     dtiPct: c.dtiPct,
     status: c.status,

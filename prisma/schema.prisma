@@ -9,9 +9,9 @@ datasource db {
 
 // A customer of the platform, e.g. an NBFC. All programs and applicants belong to one.
 model Organization {
-  id        String          @id @default(cuid())
-  name      String
-  active    Boolean         @default(true)
+  id                   String             @id @default(cuid())
+  name                 String
+  active               Boolean            @default(true)
   // Features a superadmin turns on per organization.
   // Applicant details are deleted this many days after their check; null keeps them. Set by a
   // superadmin or the organization's own admins.
@@ -19,40 +19,42 @@ model Organization {
   retentionChangedAt   DateTime?
   retentionChangedBy   String? // email of whoever last changed it
   // From when deletion was fixed at 7 days; the server turns it into retentionDays when it starts.
-  autoDeleteApplicants Boolean @default(false)
-  adminBureauSwitch    Boolean @default(false) // its admins can switch bureaus on and off from their dashboard
-  employeeLogins       Boolean @default(false) // its admins can add employees who sign in to run checks
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
-  users     AdminUser[]
-  programs  Program[]
-  bureaus   BureauSetting[]
-  bureauCredentials BureauCredential[]
-  bureauPulls       BureauPull[]
+  autoDeleteApplicants Boolean            @default(false)
+  adminBureauSwitch    Boolean            @default(false) // its admins can switch bureaus on and off from their dashboard
+  employeeLogins       Boolean            @default(false) // its admins can add employees who sign in to run checks
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  users                AdminUser[]
+  programs             Program[]
+  bureaus              BureauSetting[]
+  bureauCredentials    BureauCredential[]
+  bureauPulls          BureauPull[]
+  bulkBatches          BulkBatch[]
 }
 
 model AdminUser {
-  id             String        @id @default(cuid())
-  email          String        @unique
-  name           String
-  passwordHash   String
-  role           String        @default("ADMIN") // SUPERADMIN | ADMIN | EMPLOYEE
-  organizationId String? // null for superadmins
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id                 String             @id @default(cuid())
+  email              String             @unique
+  name               String
+  passwordHash       String
+  role               String             @default("ADMIN") // SUPERADMIN | ADMIN | EMPLOYEE
+  organizationId     String? // null for superadmins
+  organization       Organization?      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   // Employees only: the programs whose links they can use, chosen by their admin.
-  programs       Program[]     @relation("EmployeePrograms")
+  programs           Program[]          @relation("EmployeePrograms")
   // From when employees had one program. The server moves it into `programs` when it starts; kept so
   // updating the database never has to drop a column.
-  programId      String?
-  legacyProgram  Program?      @relation("LegacyEmployeeProgram", fields: [programId], references: [id], onDelete: SetNull)
+  programId          String?
+  legacyProgram      Program?           @relation("LegacyEmployeeProgram", fields: [programId], references: [id], onDelete: SetNull)
   // Set when an admin gives a temporary password; the user must choose their own before going on.
-  mustChangePassword Boolean   @default(false)
-  checks         EligibilityCheck[]
-  active         Boolean       @default(true)
+  mustChangePassword Boolean            @default(false)
+  checks             EligibilityCheck[]
+  bulkBatches        BulkBatch[]
+  active             Boolean            @default(true)
   // Bumped on password reset or disable, which signs the user out everywhere.
-  sessionVersion Int           @default(0)
-  lastLoginAt    DateTime?
-  createdAt      DateTime      @default(now())
+  sessionVersion     Int                @default(0)
+  lastLoginAt        DateTime?
+  createdAt          DateTime           @default(now())
 }
 
 // Which bureaus a superadmin has enabled for an organization. Credentials live in env vars, never in the DB.
@@ -73,64 +75,65 @@ model BureauSetting {
 
 // An organization's own API access to a bureau (its membership). Secrets are AES-256-GCM encrypted.
 model BureauCredential {
-  id             String       @id @default(cuid())
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  bureau         String
-  endpointUrl    String
-  encrypted      String // encrypted JSON of the bureau's credential fields
-  hint           String       @default("") // non-secret label shown in the UI, e.g. masked member number
-  lastTestedAt   DateTime?
-  lastTestOk     Boolean?
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bureau          String
+  endpointUrl     String
+  encrypted       String // encrypted JSON of the bureau's credential fields
+  hint            String       @default("") // non-secret label shown in the UI, e.g. masked member number
+  lastTestedAt    DateTime?
+  lastTestOk      Boolean?
   lastTestMessage String?
-  updatedAt      DateTime     @updatedAt
+  updatedAt       DateTime     @updatedAt
 
   @@unique([organizationId, bureau])
 }
 
 // A rule engine. Each program has its own criteria, bureau and shareable link.
 model Program {
-  id             String       @id @default(cuid())
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
-  slug          String   @unique
-  category      String // e.g. Education, Consumer Brands
-  description   String   @default("")
-  bureau        String   @default("EQUIFAX")
-  inquiryPurpose String  @default("05") // bureau enquiry purpose code, e.g. 05 = Personal Loan
-  minScore      Int      @default(650)
-  maxDtiPct     Int? // null = DTI isn't checked and applicants aren't asked for income
-  maxDefaults   Int? // null: not checked
-  minIncome     Int? // monthly income; null: not checked
+  id                String             @id @default(cuid())
+  organizationId    String
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name              String
+  slug              String             @unique
+  category          String // e.g. Education, Consumer Brands
+  description       String             @default("")
+  bureau            String             @default("EQUIFAX")
+  inquiryPurpose    String             @default("05") // bureau enquiry purpose code, e.g. 05 = Personal Loan
+  minScore          Int                @default(650)
+  maxDtiPct         Int? // null = DTI isn't checked and applicants aren't asked for income
+  maxDefaults       Int? // null: not checked
+  minIncome         Int? // monthly income; null: not checked
   // Most days past due allowed in the last 6, 12 and 24 months; null: not checked
-  maxDpd6m      Int?
-  maxDpd12m     Int?
-  maxDpd24m     Int?
-  dpdMinAmount  Int      @default(0) // late payment rules ignore accounts smaller than this
+  maxDpd6m          Int?
+  maxDpd12m         Int?
+  maxDpd24m         Int?
+  dpdMinAmount      Int                @default(0) // late payment rules ignore accounts smaller than this
   writeOffMonths    Int? // no write-off in this many months; null: not checked
-  writeOffMinAmount Int  @default(0) // write-offs of this amount or less are ignored
+  writeOffMinAmount Int                @default(0) // write-offs of this amount or less are ignored
   maxEnquiries30d   Int? // most credit enquiries in the last 30 days; null: not checked
-  ignoreGoldLoans   Boolean @default(false) // in late payment and write-off rules
-  minAge        Int      @default(21)
-  maxAge        Int      @default(60)
-  approvedLimit Int      @default(50000)
-  active        Boolean  @default(true)
-  employeesOnly Boolean  @default(false) // the link opens only for signed-in employees who have this program
-  template      String? // the default program it was created from, e.g. "edtech"
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  checks        EligibilityCheck[]
-  employees     AdminUser[] @relation("EmployeePrograms")
-  legacyEmployees AdminUser[] @relation("LegacyEmployeeProgram")
+  ignoreGoldLoans   Boolean            @default(false) // in late payment and write-off rules
+  minAge            Int                @default(21)
+  maxAge            Int                @default(60)
+  approvedLimit     Int                @default(50000)
+  active            Boolean            @default(true)
+  employeesOnly     Boolean            @default(false) // the link opens only for signed-in employees who have this program
+  template          String? // the default program it was created from, e.g. "edtech"
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  checks            EligibilityCheck[]
+  employees         AdminUser[]        @relation("EmployeePrograms")
+  legacyEmployees   AdminUser[]        @relation("LegacyEmployeeProgram")
+  bulkBatches       BulkBatch[]
 
   @@index([organizationId])
 }
 
 model EligibilityCheck {
-  id            String   @id @default(cuid())
+  id            String     @id @default(cuid())
   programId     String
-  program       Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  program       Program    @relation(fields: [programId], references: [id], onDelete: Cascade)
   name          String
   mobile        String
   panMasked     String // e.g. XXXXX1234F; full PAN is never stored
@@ -148,16 +151,70 @@ model EligibilityCheck {
   // unless asked for (see db.ts).
   report        String?
   status        String // APPROVED | DECLINED | ERROR
-  reasons       String   @default("[]") // JSON array of strings
-  approvedLimit Int      @default(0)
-  latencyMs     Int      @default(0)
-  source        String   @default("LINK") // LINK | BULK
+  reasons       String     @default("[]") // JSON array of strings
+  approvedLimit Int        @default(0)
+  latencyMs     Int        @default(0)
+  source        String     @default("LINK") // LINK | BULK
   checkedById   String? // the employee or admin who ran it; null when the applicant used the link themselves
   checkedBy     AdminUser? @relation(fields: [checkedById], references: [id], onDelete: SetNull)
-  createdAt     DateTime @default(now())
+  createdAt     DateTime   @default(now())
+  bulkRows      BulkRow[]
 
   @@index([programId, createdAt])
   @@index([status])
+  @@index([programId, panHash]) // finds people checked recently, so bulk uploads don't pay for them twice
+}
+
+// One uploaded file of applicants, checked in the background against one program.
+model BulkBatch {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  programId      String
+  program        Program      @relation(fields: [programId], references: [id], onDelete: Cascade)
+  createdById    String? // who uploaded and started it; its checks are credited to them
+  createdBy      AdminUser?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  fileName       String
+  // UPLOADING while rows arrive, READY to review, then RUNNING, PAUSED, DONE or STOPPED.
+  status         String       @default("UPLOADING")
+  pauseReason    String?
+  total          Int // rows in the file
+  parallel       Int          @default(5) // checks sent to the bureau at a time
+  reuseRecent    Boolean      @default(true) // use a check for the same program from the last 30 days instead of pulling again
+  consentAt      DateTime? // when the uploader confirmed they hold every applicant's consent
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  rows           BulkRow[]
+
+  @@index([organizationId, createdAt])
+  @@index([status])
+}
+
+// A row of a bulk upload. Holds no readable applicant details: the name, PAN and so on are
+// encrypted in `input` only until the row is checked (rows to fix keep it for 7 days).
+model BulkRow {
+  id      String            @id @default(cuid())
+  batchId String
+  batch   BulkBatch         @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  rowNo   Int // line in the file; the header is line 1
+  // INVALID, DUPLICATE (same PAN earlier in the file), RECENT (checked lately), PENDING, SENDING,
+  // DONE or CANCELLED (stopped before it was sent)
+  status  String
+  result  String? // APPROVED | DECLINED | ERROR once checked (or reused); kept when the check is deleted
+  note    String            @default("") // why it's invalid, a duplicate, or failed
+  input   String? // encrypted applicant details
+  panHash String?
+  checkId String?
+  check   EligibilityCheck? @relation(fields: [checkId], references: [id], onDelete: SetNull)
+  checkedAt DateTime? // when the bureau answered (or the call failed); gives the pace
+
+  @@unique([batchId, rowNo])
+  @@index([batchId, status])
+  @@index([batchId, checkedAt])
+  @@index([batchId, panHash])
+  @@index([checkId])
 }
 
 // One report request sent to a credit bureau. It holds no applicant details, so it's kept even when

@@ -67,7 +67,11 @@ const started = globalThis as unknown as { credcapRetentionJob?: boolean };
 export function startRetentionJob() {
   if (started.credcapRetentionJob) return;
   started.credcapRetentionJob = true;
-  const run = () => deleteExpiredApplicants().catch((err) => console.error("[retention] Deleting old applicants failed", err));
+  const run = async () => {
+    await deleteExpiredApplicants().catch((err) => console.error("[retention] Deleting old applicants failed", err));
+    const { cleanUpBulk } = await import("./bulk/batches");
+    await cleanUpBulk().catch((err) => console.error("[bulk] Cleaning up uploads failed", err));
+  };
   void run();
   setInterval(run, RUN_EVERY_MS).unref();
 }

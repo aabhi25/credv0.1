@@ -10,9 +10,7 @@ import { programAvailability } from "@/lib/eligibility";
 import { db } from "@/lib/db";
 import { getBaseUrl } from "@/lib/url";
 import { ProgramForm } from "../ProgramForm";
-import { BulkUpload } from "./BulkUpload";
 import { DeleteProgram } from "./DeleteProgram";
-import { needsIncome } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +60,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p>
             <span className="font-medium">Checks can&apos;t run on this program: {blockedReason}.</span> Applicants opening the link see
-            &ldquo;Not available yet&rdquo;, and bulk checks are disabled.
+            &ldquo;Not available yet&rdquo;, and bulk checks can&apos;t start.
           </p>
         </div>
       )}
@@ -89,9 +87,12 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
           <ApprovalStream checks={program.checks} showProgram={false} />
         </Card>
         <Card>
-          <CardHeader title="Bulk check" subtitle="Upload a CSV of applicants" />
-          <div className="p-4">
-            <BulkUpload programId={program.id} blockedReason={blockedReason} askIncome={needsIncome(program)} />
+          <CardHeader title="Bulk check" subtitle="Check many applicants from one file" />
+          <div className="space-y-3 p-4 text-sm text-slate-600">
+            <p>Upload a CSV of up to 1,00,000 applicants. You review it before anything is sent, and it runs in the background.</p>
+            <Link href={`/admin/bulk?program=${program.id}`} className="inline-flex font-medium text-navy-700 hover:text-navy-900">
+              Open Bulk checks →
+            </Link>
           </div>
         </Card>
       </div>

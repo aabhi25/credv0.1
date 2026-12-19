@@ -21,7 +21,7 @@ export function ApplicantReport({
   const reasons = parseReasons(check.reasons);
   const bureau = BUREAU_LABELS[check.bureau as BureauCode] ?? check.bureau;
   const by =
-    check.source === "BULK" ? "Bulk upload" : check.checkedBy ? `Checked by ${check.checkedBy.name}` : "Applicant's link (no employee signed in)";
+    check.source === "BULK" ? `Bulk upload${check.checkedBy ? ` by ${check.checkedBy.name}` : ""}` : check.checkedBy ? `Checked by ${check.checkedBy.name}` : "Applicant's link (no employee signed in)";
   const mainScore = report?.scores.find((s) => s.type === "ERS") ?? report?.scores.find((s) => s.type !== "MRS" && s.type !== "MCS");
   const otherScores = report?.scores.filter((s) => s !== mainScore && s.value !== null) ?? [];
   const score = check.score ?? mainScore?.value ?? null;

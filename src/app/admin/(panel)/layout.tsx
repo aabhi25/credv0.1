@@ -14,6 +14,7 @@ function sectionsFor(employeeLogins: boolean): NavSection[] {
       items: [
         { href: "/admin/programs", label: "Programs", icon: "programs", color: "violet" },
         { href: "/admin/applicants", label: "Applicants", icon: "applicants", color: "emerald" },
+        { href: "/admin/bulk", label: "Bulk checks", icon: "bulk", color: "sky" },
         { href: "/admin/pulls", label: "Credit pulls", icon: "pulls", color: "amber" },
       ],
     },

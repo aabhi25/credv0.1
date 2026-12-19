@@ -4,9 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db, withSecureDelete } from "@/lib/db";
-import { programAvailability, runEligibilityCheck } from "@/lib/eligibility";
 import { enabledBureaus } from "@/lib/org-bureaus";
-import { applicantSchemaFor, programSchema } from "@/lib/validation";
+import { programSchema } from "@/lib/validation";
 
 export type ProgramFormState = { errors?: Record<string, string>; saved?: boolean };
 
@@ -63,56 +62,4 @@ export async function deleteProgram(id: string) {
   await withSecureDelete((tx) => tx.program.deleteMany({ where: { id, organizationId } }));
   revalidatePath("/admin", "layout");
   redirect("/admin/programs");
-}
-
-export type BulkRow = {
-  name: string;
-  mobile: string;
-  pan: string;
-  dob: string;
-  address: string;
-  state: string;
-  pincode: string;
-  monthlyIncome: string;
-};
-export type BulkResult = { row: number; name: string; status: "APPROVED" | "DECLINED" | "ERROR" | "INVALID"; detail: string };
-
-const MAX_BULK_ROWS = 500;
-
-export async function runBulkCheck(programId: string, rows: BulkRow[]): Promise<{ results: BulkResult[]; error?: string }> {
-  const { organizationId } = await requireAdmin();
-  if (!Array.isArray(rows) || rows.length === 0) return { results: [], error: "The file has no rows" };
-  if (rows.length > MAX_BULK_ROWS) return { results: [], error: `Upload at most ${MAX_BULK_ROWS} rows at a time` };
-
-  const program = await db.program.findFirst({ where: { id: programId, organizationId } });
-  if (!program) return { results: [], error: "Program not found" };
-  const availability = await programAvailability(program);
-  if (!availability.ok) return { results: [], error: `Can't run checks: ${availability.reason}.` };
-
-  const schema = applicantSchemaFor(program);
-  const results: BulkResult[] = new Array(rows.length);
-  let next = 0;
-  // A few requests in parallel, so large files don't hammer the bureau.
-  const worker = async () => {
-    while (next < rows.length) {
-      const i = next++;
-      const parsed = schema.safeParse(rows[i]);
-      const name = String(rows[i]?.name ?? "");
-      if (!parsed.success) {
-        results[i] = { row: i + 2, name, status: "INVALID", detail: parsed.error.issues.map((e) => e.message).join("; ") };
-        continue;
-      }
-      const outcome = await runEligibilityCheck(program, parsed.data, "BULK");
-      results[i] = {
-        row: i + 2,
-        name: parsed.data.name,
-        status: outcome.status,
-        detail: outcome.status === "APPROVED" ? `Limit ₹${outcome.approvedLimit.toLocaleString("en-IN")}` : outcome.reasons.join("; "),
-      };
-    }
-  };
-  await Promise.all(Array.from({ length: 5 }, worker));
-
-  revalidatePath("/admin", "layout");
-  return { results };
 }

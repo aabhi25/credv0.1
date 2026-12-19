@@ -8,6 +8,11 @@ import { evaluate } from "./rules";
 import { encryptJson } from "./secrets";
 import { ageFrom, maskPan, parseDob, type ApplicantInput } from "./validation";
 
+/** Lets repeat checks of a PAN be found without storing it. */
+export function hashPan(pan: string): string {
+  return createHash("sha256").update(pan).digest("hex");
+}
+
 export type Availability = { ok: true } | { ok: false; reason: string };
 
 /**
@@ -135,7 +140,7 @@ export async function runEligibilityCheck(
       name: input.name,
       mobile: input.mobile,
       panMasked: maskPan(input.pan),
-      panHash: createHash("sha256").update(input.pan).digest("hex"),
+      panHash: hashPan(input.pan),
       age,
       bureau,
       score: report?.score ?? null,
@@ -176,7 +181,7 @@ const MAX_REPORT_CHARS = 5_000_000;
 function sealReport(details: BureauReport["details"]): string | null {
   if (!details) return null;
   try {
-    const sealed = encryptJson(details);
+    const sealed = encryptJson(details, { compress: true });
     return sealed.length <= MAX_REPORT_CHARS ? sealed : null;
   } catch (err) {
     console.error(`Couldn't save the credit report: ${err instanceof Error ? err.message : "unknown error"}`);
