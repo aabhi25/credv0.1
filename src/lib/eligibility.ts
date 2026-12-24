@@ -35,6 +35,9 @@ export async function programAvailability(program: Program): Promise<Availabilit
   return { ok: true };
 }
 
+/** Why there was nothing to assess: no credit file at the bureau, or a file too new to have a score. */
+export type NoCredit = "NO_FILE" | "NO_SCORE";
+
 export type CheckOutcome = {
   id: string;
   status: "APPROVED" | "DECLINED" | "ERROR";
@@ -42,6 +45,8 @@ export type CheckOutcome = {
   reasons: string[];
   /** The bureau couldn't match the applicant's details, so they can correct them and retry. */
   mismatch?: boolean;
+  /** Set when it was declined only because there's no credit history to assess. */
+  noCredit: NoCredit | null;
   /** Null when there was no report, or the report had no score. */
   score: number | null;
   /** Monthly EMIs from the report. */
@@ -73,6 +78,7 @@ export async function runEligibilityCheck(
   let report: BureauReport | null = null;
   let dtiPct: number | null = null;
   let mismatch = false;
+  let noCredit: NoCredit | null = null;
   let pullId: string | null = null;
 
   try {
@@ -107,6 +113,7 @@ export async function runEligibilityCheck(
     if (!report.hit || report.score === null) {
       // No credit file (or no score): there's nothing to assess against the rules.
       status = "DECLINED";
+      noCredit = report.hit ? "NO_SCORE" : "NO_FILE";
       reasons = [report.hit ? "No credit score available" : "No retail credit history at the bureau"];
     } else {
       const result = evaluate(
@@ -165,6 +172,7 @@ export async function runEligibilityCheck(
     approvedLimit,
     reasons,
     mismatch,
+    noCredit,
     score: check.score,
     existingEmi: check.existingEmi,
     dtiPct,

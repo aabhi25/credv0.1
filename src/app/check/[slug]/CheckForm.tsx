@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useTransition, type FormEvent, type ReactNode } from "react";
-import { BadgeCheck, CircleAlert, CircleX, FileText, Loader2, Lock, RotateCcw } from "lucide-react";
+import { BadgeCheck, CircleAlert, CircleX, FileText, Loader2, Lock, RotateCcw, SearchX } from "lucide-react";
 import { PinStateFields } from "@/components/PinStateFields";
 import { ScoreBar } from "@/components/ScoreBar";
 import { Button, Field, inputClass } from "@/components/ui";
@@ -159,12 +159,41 @@ const DECISION = {
   },
 } as const;
 
+/** Declined only because there's no credit history: not a judgement on the person, so not in red. */
+const NO_CREDIT = {
+  Icon: SearchX,
+  box: "bg-sky-50 ring-sky-200",
+  icon: "bg-sky-600",
+  title: "text-sky-900",
+  text: "text-sky-800",
+} as const;
+
+/** What to tell someone the bureau has no credit history (or no score) for. */
+function noCreditMessage(kind: "NO_FILE" | "NO_SCORE", staff: boolean, bureau: string) {
+  if (kind === "NO_FILE") {
+    return {
+      label: "No credit history found",
+      summary: staff
+        ? `${bureau} has no credit history for this customer, so they can't be pre-approved for this offer. Check that the PAN, name and date of birth were entered correctly; if they were, the customer hasn't had a loan or credit card yet.`
+        : `${bureau} has no credit history for you, so we can't pre-approve you for this offer right now. This usually means you haven't had a loan or credit card yet. If you have, please check that your PAN, name and date of birth are correct and try again.`,
+    };
+  }
+  return {
+    label: "Not enough credit history",
+    summary: staff
+      ? `${bureau} has a credit record for this customer but no credit score yet, usually because their credit history is too short. They can't be pre-approved for this offer right now.`
+      : `${bureau} has a credit record for you but no credit score yet, usually because your credit history is still too short. We can't pre-approve you for this offer right now; you can check again in a few months.`,
+  };
+}
+
 /** The outcome with the score and the figures behind it. `staff` words it about the customer instead of to them. */
 function ResultCard({ result, staff, bureauLabel }: { result: CheckResult; staff: boolean; bureauLabel: string }) {
-  const d = DECISION[result.status];
+  const noCredit = result.status === "DECLINED" && result.noCredit ? noCreditMessage(result.noCredit, staff, bureauLabel) : null;
+  const d = noCredit ? { ...NO_CREDIT, label: noCredit.label } : DECISION[result.status];
   const failed = result.status === "ERROR";
-  const summary =
-    result.status === "APPROVED"
+  const summary = noCredit
+    ? noCredit.summary
+    : result.status === "APPROVED"
       ? staff
         ? "The customer meets this offer's criteria."
         : "Our team will contact you on your mobile number to complete the process."
@@ -207,7 +236,7 @@ function ResultCard({ result, staff, bureauLabel }: { result: CheckResult; staff
         <Detail label="PAN">{result.panMasked}</Detail>
       </dl>
 
-      {!failed && (
+      {!failed && !noCredit && (
         <div className="rounded-xl border border-slate-200 px-4 py-3">
           <div className="flex items-baseline justify-between gap-3">
             <p className="text-xs font-medium text-slate-500">{bureauLabel} credit score</p>
@@ -229,7 +258,7 @@ function ResultCard({ result, staff, bureauLabel }: { result: CheckResult; staff
         </div>
       )}
 
-      {result.status !== "APPROVED" && result.reasons.length > 0 && (
+      {result.status !== "APPROVED" && !noCredit && result.reasons.length > 0 && (
         <div className="rounded-xl border border-slate-200 px-4 py-3">
           <p className="text-xs font-medium text-slate-500">{failed ? "What went wrong" : "Why it wasn't approved"}</p>
           <ul className="mt-2 space-y-1.5">

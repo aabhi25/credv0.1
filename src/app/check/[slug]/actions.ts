@@ -23,6 +23,8 @@ export type CheckResult = {
   /** Why it wasn't approved. For a failed check, the technical cause, sent to signed-in staff only. */
   reasons: string[];
   mismatch: boolean;
+  /** Declined only because the bureau has no credit history (or no score) for them. */
+  noCredit: "NO_FILE" | "NO_SCORE" | null;
   bureauRef: string | null;
   checkedAt: string;
   /** The full credit report, for the employee who ran the check or an admin. Never for applicants. */
@@ -104,6 +106,7 @@ export async function checkEligibility(slug: string, _prev: CheckState, formData
       // A failed check's cause can name internal setup ("credentials not configured"), so applicants don't get it.
       reasons: failed && !checker ? [] : outcome.reasons,
       mismatch: Boolean(outcome.mismatch),
+      noCredit: outcome.noCredit,
       bureauRef: outcome.bureauRef,
       checkedAt: formatDateTime(outcome.checkedAt),
       reportUrl: outcome.hasReport ? reportPath(user, checker?.id ?? null, program.organizationId, outcome.id) : null,
