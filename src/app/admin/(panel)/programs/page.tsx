@@ -4,6 +4,7 @@ import { CopyLink } from "@/components/CopyLink";
 import { BureauStatusBadge, Card, PageIntro, Pill, primaryLinkClass } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { BUREAU_LABELS, type BureauCode } from "@/lib/bureaus";
+import { checksByProgram } from "@/lib/check-insights";
 import { orgBureauStatuses } from "@/lib/org-bureaus";
 import { db } from "@/lib/db";
 import { formatInr } from "@/lib/format";
@@ -14,8 +15,10 @@ export const dynamic = "force-dynamic";
 
 export default async function ProgramsPage() {
   const { organizationId } = await requireAdmin();
-  const [programs, baseUrl] = await Promise.all([
-    db.program.findMany({ where: { organizationId }, orderBy: { createdAt: "asc" }, include: { _count: { select: { checks: true } } } }),
+  const [programs, byProgram, baseUrl] = await Promise.all([
+    db.program.findMany({ where: { organizationId }, orderBy: { createdAt: "asc" } }),
+    // From the pull log, so deleting applicants never lowers a program's count.
+    checksByProgram({ organizationId }),
     getBaseUrl(),
   ]);
   const statuses = await orgBureauStatuses(organizationId);
@@ -78,7 +81,7 @@ export default async function ProgramsPage() {
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Checks</dt>
-                <dd className="font-semibold text-slate-900">{p._count.checks}</dd>
+                <dd className="font-semibold text-slate-900">{byProgram.counts.get(p.id)?.checks ?? 0}</dd>
               </div>
             </dl>
             <div className="mt-6 border-t border-slate-100 pt-4">

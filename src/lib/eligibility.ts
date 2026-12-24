@@ -132,7 +132,7 @@ export async function runEligibilityCheck(
       reasons = result.reasons;
       approvedLimit = result.approvedLimit;
     }
-    await setPullDecision(pullId, status);
+    await setPullDecision(pullId, status, approvedLimit);
   } catch (err) {
     status = "ERROR";
     mismatch = err instanceof BureauError && err.code === "IDENTITY_MISMATCH";

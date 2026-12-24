@@ -5,6 +5,7 @@ import { CopyLink } from "@/components/CopyLink";
 import { ActiveBadge, BureauStatusBadge, Card, CardHeader, Pill } from "@/components/ui";
 import { requireSuperadmin } from "@/lib/auth";
 import { BUREAU_LABELS, BUREAUS, isIntegrated, type BureauCode } from "@/lib/bureaus";
+import { checkInsights, checksByProgram } from "@/lib/check-insights";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { credentialsComplete, orgBureauStatuses, savedCredentialKeys } from "@/lib/org-bureaus";
@@ -35,19 +36,20 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
         bureauCredentials: {
           select: { bureau: true, hint: true, endpointUrl: true, encrypted: true, updatedAt: true, lastTestedAt: true, lastTestOk: true, lastTestMessage: true },
         },
-        programs: { orderBy: { createdAt: "asc" }, include: { _count: { select: { checks: true } } } },
+        programs: { orderBy: { createdAt: "asc" } },
       },
     }),
     getBaseUrl(),
   ]);
   if (!org) notFound();
-  const [statuses, eligible, missingDefaults, employeeCount] = await Promise.all([
+  const [statuses, insights, byProgram, missingDefaults, employeeCount] = await Promise.all([
     orgBureauStatuses(org.id),
-    db.eligibilityCheck.count({ where: { program: { organizationId: org.id }, status: "APPROVED" } }),
+    // From the pull log, so deleting applicants or programs never changes the counts.
+    checkInsights({ organizationId: org.id }),
+    checksByProgram({ organizationId: org.id }),
     missingDefaultPrograms(org.id),
     db.adminUser.count({ where: { organizationId: org.id, role: "EMPLOYEE", active: true } }),
   ]);
-  const totalChecks = org.programs.reduce((sum, p) => sum + p._count.checks, 0);
   const bureaus = BUREAUS.map((code) => ({
     code,
     label: BUREAU_LABELS[code],
@@ -65,8 +67,8 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
   const stats = [
     { label: org.employeeLogins ? "Admins · employees" : "Admins", value: org.employeeLogins ? `${org.users.length} · ${employeeCount}` : org.users.length },
     { label: "Programs", value: org.programs.length },
-    { label: "Checks", value: totalChecks },
-    { label: "Eligible", value: eligible },
+    { label: "Checks", value: insights.checks },
+    { label: "Eligible", value: insights.eligible },
   ];
 
   return (
@@ -168,7 +170,7 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
                 <div className="flex items-center gap-2">
                   <Pill>{BUREAU_LABELS[p.bureau as BureauCode] ?? p.bureau}</Pill>
                   <BureauStatusBadge status={statuses[p.bureau as BureauCode]} />
-                  <span className="w-20 text-right text-xs tabular-nums text-slate-500">{p._count.checks} checks</span>
+                  <span className="w-20 text-right text-xs tabular-nums text-slate-500">{byProgram.counts.get(p.id)?.checks ?? 0} checks</span>
                 </div>
               </li>
             ))}

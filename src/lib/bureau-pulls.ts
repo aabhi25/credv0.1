@@ -81,10 +81,15 @@ export async function loggedPull(
   return { report, pullId: await recordPull(meta, report.hit ? "REPORT" : "NO_RECORD", null, started) };
 }
 
-/** Records whether the applicant was eligible, so per-employee counts outlive the applicant's details. */
-export async function setPullDecision(pullId: string | null, decision: "APPROVED" | "DECLINED") {
+/**
+ * Records whether the applicant was eligible and the limit offered, so dashboard totals and
+ * per-employee counts outlive the applicant's details.
+ */
+export async function setPullDecision(pullId: string | null, decision: "APPROVED" | "DECLINED", approvedLimit: number) {
   if (!pullId) return;
-  await db.bureauPull.update({ where: { id: pullId }, data: { decision } }).catch((err) => console.error("[pulls] Couldn't record a decision", err));
+  await db.bureauPull
+    .update({ where: { id: pullId }, data: { decision, approvedLimit: decision === "APPROVED" ? approvedLimit : null } })
+    .catch((err) => console.error("[pulls] Couldn't record a decision", err));
 }
 
 export type PullTotals = { total: number; REPORT: number; NO_RECORD: number; ERROR: number; testEnvironment: number };

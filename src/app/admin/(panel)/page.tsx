@@ -7,13 +7,13 @@ import { StatCard } from "@/components/StatCard";
 import { BureauStatusBadge, Card, CardHeader, PageIntro, Pill } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { pullTotals } from "@/lib/bureau-pulls";
+import { checkInsights, checksByProgram } from "@/lib/check-insights";
 import { describeRange, parseDateRange, rangeQuery } from "@/lib/date-range";
 import { BUREAU_LABELS, isIntegrated, type BureauCode } from "@/lib/bureaus";
 import { bureauSwitchItems } from "@/lib/bureau-switches";
 import { orgBureauStatuses } from "@/lib/org-bureaus";
 import { db } from "@/lib/db";
 import { formatInrCompact } from "@/lib/format";
-import { daysLabel } from "@/lib/retention-options";
 import { BureauSwitches } from "./BureauSwitches";
 
 export const dynamic = "force-dynamic";
@@ -26,13 +26,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
   const range = parseDateRange(await searchParams);
   const pulls = await pullTotals(organizationId, range);
 
-  const [org, settings, totals, approved, programs, byProgram, recent] = await Promise.all([
-    db.organization.findUnique({ where: { id: organizationId }, select: { retentionDays: true } }),
+  // Counted from the pull log, so deleting applicants or programs never changes these figures.
+  const [settings, insights, byProgram, tests, programs, recent] = await Promise.all([
     db.bureauSetting.findMany({ where: { organizationId, enabled: true } }),
-    db.eligibilityCheck.aggregate({ where: scope, _count: true, _avg: { latencyMs: true } }),
-    db.eligibilityCheck.aggregate({ where: { ...scope, status: "APPROVED" }, _count: true, _sum: { approvedLimit: true } }),
+    checkInsights({ organizationId }),
+    checksByProgram({ organizationId }),
+    db.bureauPull.count({ where: { organizationId, source: "TEST" } }),
     db.program.findMany({ where: { organizationId }, orderBy: { createdAt: "asc" } }),
-    db.eligibilityCheck.groupBy({ by: ["programId", "status"], where: scope, _count: true }),
     db.eligibilityCheck.findMany({ where: scope, orderBy: { createdAt: "desc" }, take: 10, include: { program: { select: { name: true } } } }),
   ]);
 
@@ -42,12 +42,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
   const usable = settings.filter((s) => isIntegrated(s.bureau as BureauCode));
   const pullTitle = usable.length === 1 ? `${BUREAU_LABELS[usable[0].bureau as BureauCode]} pulls` : "Credit bureau pulls";
   const switches = await bureauSwitchItems(organizationId);
-  const total = totals._count;
-  const conversion = total ? Math.round((approved._count / total) * 100) : 0;
-  const countFor = (programId: string, status?: string) =>
-    byProgram
-      .filter((r) => r.programId === programId && (!status || r.status === status))
-      .reduce((sum, r) => sum + r._count, 0);
+  const total = insights.checks;
+  const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
+  const none = { checks: 0, eligible: 0 };
+  const live = new Set(programs.map((p) => p.id));
+  // Programs deleted since keep their rows, so the table adds up to the total.
+  const deleted = [...byProgram.counts].filter(([id]) => !live.has(id));
 
   return (
     <div className="space-y-6">
@@ -74,19 +74,19 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
         <StatCard
           label="Total checks"
           value={String(total)}
-          hint={org?.retentionDays ? `Last ${daysLabel(org.retentionDays)}; older details are deleted` : "Across all links and bulk uploads"}
+          hint="Every bureau enquiry, all time"
           icon={Activity}
         />
-        <StatCard label="Conversion rate" value={`${conversion}%`} hint={`${approved._count} eligible applicants`} icon={TrendingUp} />
+        <StatCard label="Conversion rate" value={`${percent(insights.eligible, total)}%`} hint={`${insights.eligible} eligible applicants`} icon={TrendingUp} />
         <StatCard
           label="Limit pre-approved"
-          value={formatInrCompact(approved._sum.approvedLimit ?? 0)}
+          value={formatInrCompact(insights.approvedLimit)}
           hint="Cumulative approved limit"
           icon={IndianRupee}
         />
         <StatCard
           label="Bureau latency"
-          value={`${Math.round(totals._avg.latencyMs ?? 0)}ms`}
+          value={`${insights.avgLatencyMs}ms`}
           hint="Average response time"
           icon={Timer}
         />
@@ -134,8 +134,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
             </thead>
             <tbody className="divide-y divide-slate-100">
               {programs.map((p) => {
-                const checks = countFor(p.id);
-                const eligible = countFor(p.id, "APPROVED");
+                const { checks, eligible } = byProgram.counts.get(p.id) ?? none;
                 return (
                   <tr key={p.id} className="hover:bg-slate-50/60">
                     <td className="px-5 py-3">
@@ -152,12 +151,34 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
                     </td>
                     <td className="px-5 py-3 text-right tabular-nums">{checks}</td>
                     <td className="px-5 py-3 text-right tabular-nums">{eligible}</td>
-                    <td className="px-5 py-3 text-right tabular-nums">
-                      {checks ? Math.round((eligible / checks) * 100) : 0}%
-                    </td>
+                    <td className="px-5 py-3 text-right tabular-nums">{percent(eligible, checks)}%</td>
                   </tr>
                 );
               })}
+              {deleted.map(([id, { checks, eligible }]) => (
+                <tr key={id} className="text-slate-500">
+                  <td className="px-5 py-3">
+                    <div className="font-medium">{byProgram.names.get(id) || "Unnamed program"}</div>
+                    <div className="text-xs">Deleted program</div>
+                  </td>
+                  <td className="px-5 py-3">—</td>
+                  <td className="px-5 py-3 text-right tabular-nums">{checks}</td>
+                  <td className="px-5 py-3 text-right tabular-nums">{eligible}</td>
+                  <td className="px-5 py-3 text-right tabular-nums">{percent(eligible, checks)}%</td>
+                </tr>
+              ))}
+              {tests > 0 && (
+                <tr className="text-slate-500">
+                  <td className="px-5 py-3">
+                    <div className="font-medium">Platform test enquiries</div>
+                    <div className="text-xs">Run by a superadmin to test the bureau connection</div>
+                  </td>
+                  <td className="px-5 py-3">—</td>
+                  <td className="px-5 py-3 text-right tabular-nums">{tests}</td>
+                  <td className="px-5 py-3 text-right tabular-nums">—</td>
+                  <td className="px-5 py-3 text-right tabular-nums">—</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

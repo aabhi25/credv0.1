@@ -230,6 +230,7 @@ model BureauPull {
   programName    String       @default("")
   outcome        String // REPORT | NO_RECORD | ERROR
   decision       String? // APPROVED | DECLINED once the program's rules have run
+  approvedLimit  Int? // the limit offered, when APPROVED; kept here so totals outlive the applicant
   checkedById    String? // the employee or admin who ran the check (not a relation, so the log outlives them)
   errorCode      String?
   latencyMs      Int          @default(0)

@@ -5,6 +5,7 @@ import { PullSummary } from "@/components/PullSummary";
 import { ActiveBadge, Card, CardHeader, PageIntro } from "@/components/ui";
 import { requireSuperadmin } from "@/lib/auth";
 import { pullTotals } from "@/lib/bureau-pulls";
+import { checksByOrganization } from "@/lib/check-insights";
 import { createdIn, describeRange, parseDateRange } from "@/lib/date-range";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
@@ -18,24 +19,19 @@ type SearchParams = Promise<{ range?: string; from?: string; to?: string }>;
 export default async function OrganizationsPage({ searchParams }: { searchParams: SearchParams }) {
   await requireSuperadmin();
   const range = parseDateRange(await searchParams);
-  const [orgs, checks, eligible, pullRows, allPulls] = await Promise.all([
+  const [orgs, checks, pullRows, allPulls] = await Promise.all([
     db.organization.findMany({
       orderBy: { createdAt: "asc" },
       include: { _count: { select: { users: { where: { role: "ADMIN" } }, programs: true } } },
     }),
-    db.eligibilityCheck.groupBy({ by: ["programId"], _count: true }),
-    db.eligibilityCheck.groupBy({ by: ["programId"], where: { status: "APPROVED" }, _count: true }),
+    // From the pull log, so deleting applicants or programs never changes the counts.
+    checksByOrganization(),
     db.bureauPull.groupBy({ by: ["organizationId", "outcome"], where: createdIn(range), _count: true }),
     pullTotals(null, range),
   ]);
   const pullsFor = (orgId: string, outcome?: string) =>
     pullRows.filter((r) => r.organizationId === orgId && (!outcome || r.outcome === outcome)).reduce((s, r) => s + r._count, 0);
   const pulling = orgs.filter((o) => pullsFor(o.id) > 0);
-  const programOrg = new Map(
-    (await db.program.findMany({ select: { id: true, organizationId: true } })).map((p) => [p.id, p.organizationId]),
-  );
-  const sumFor = (rows: { programId: string; _count: number }[], orgId: string) =>
-    rows.filter((r) => programOrg.get(r.programId) === orgId).reduce((s, r) => s + r._count, 0);
 
   return (
     <div className="space-y-6">
@@ -67,8 +63,8 @@ export default async function OrganizationsPage({ searchParams }: { searchParams
                       </div>
                     </div>
                     <div className="hidden text-right text-sm sm:block">
-                      <div className="font-semibold tabular-nums text-slate-900">{sumFor(checks, org.id)} checks</div>
-                      <div className="text-xs tabular-nums text-emerald-700">{sumFor(eligible, org.id)} eligible</div>
+                      <div className="font-semibold tabular-nums text-slate-900">{checks.get(org.id)?.checks ?? 0} checks</div>
+                      <div className="text-xs tabular-nums text-emerald-700">{checks.get(org.id)?.eligible ?? 0} eligible</div>
                     </div>
                   </Link>
                   <form action={viewOrganization.bind(null, org.id)}>
