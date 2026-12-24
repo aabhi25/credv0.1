@@ -172,8 +172,16 @@ describe("parseEquifaxResponse", () => {
   });
 
   it("treats a missing consumer record as no credit file", () => {
-    const body = { InquiryResponseHeader: { SuccessCode: "0" }, Error: [{ ErrorCode: "E0011", ErrorMsg: "Consumer record not found" }] };
-    assert.equal(parseEquifaxResponse(body).hit, false);
+    const error = (ErrorCode: string, ErrorMsg: string) => ({ InquiryResponseHeader: { SuccessCode: "0" }, Error: [{ ErrorCode, ErrorMsg }] });
+    assert.equal(parseEquifaxResponse(error("E0011", "Consumer record not found")).hit, false);
+    // What production sends.
+    assert.equal(parseEquifaxResponse(error("00", "Consumer not found in bureau")).hit, false);
+    const notFound = { InquiryResponseHeader: { ProductCode: ["ICCRR"] }, Error: [{ ErrorCode: "00", ErrorMsg: "Consumer not found in bureau" }] };
+    const consolidated = { InquiryResponseHeader: { SuccessCode: "1" }, CCRResponse: { Status: "1", CIRReportDataLst: [notFound] } };
+    assert.equal(parseEquifaxResponse(consolidated).hit, false);
+    // Other "not found" errors are setup problems, not a missing credit file.
+    assert.throws(() => parseEquifaxResponse(error("E0002", "Customer ID not found.")), /E0002/);
+    assert.throws(() => parseEquifaxResponse(error("E0103", "Member number not found for given customer")), /E0103/);
   });
 
   it("reports identity mismatches without keeping the bureau's contact details", () => {

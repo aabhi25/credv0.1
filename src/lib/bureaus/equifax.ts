@@ -159,8 +159,13 @@ function responseError(root: Json) {
   );
 }
 
-// "Consumer record not found": no credit file, not a failure.
-const NO_RECORD = "E0011";
+/**
+ * Equifax has no credit file for this person: not a failure. The specification's code is E0011
+ * ("Consumer record not found"); production replies "00: Consumer not found in bureau".
+ */
+function isNoRecord(error: { code: string; msg: string }) {
+  return error.code === "E0011" || /\bconsumer\b.*\bnot found\b/i.test(error.msg);
+}
 
 /** Equifax refuses the report when a phone, ID or name differs from its records. */
 function isMismatch(error: { code: string; msg: string }) {
@@ -366,7 +371,7 @@ export function parseEquifaxResponse(body: unknown): BureauReport {
     enquiries30d: 0,
   };
   const error = responseError(root);
-  if (error?.code === NO_RECORD) return noFile;
+  if (error && isNoRecord(error)) return noFile;
   if (error && isMismatch(error)) {
     throw new BureauError("The applicant's details don't match Equifax's records", "IDENTITY_MISMATCH");
   }
