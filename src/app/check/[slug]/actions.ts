@@ -16,7 +16,8 @@ export type CheckResult = {
   mobile: string;
   panMasked: string;
   score: number | null;
-  approvedLimit: number;
+  /** The limit offered, for the employee who ran the check. Never sent to applicants. */
+  approvedLimit: number | null;
   existingEmi: number | null;
   dtiPct: number | null;
   monthlyIncome: number | null;
@@ -99,7 +100,8 @@ export async function checkEligibility(slug: string, _prev: CheckState, formData
       mobile: input.mobile,
       panMasked: maskPan(input.pan),
       score: outcome.score,
-      approvedLimit: outcome.approvedLimit,
+      // Applicants are told they're pre-approved but not the amount; staff see it.
+      approvedLimit: checker ? outcome.approvedLimit : null,
       existingEmi: outcome.existingEmi,
       dtiPct: outcome.dtiPct,
       monthlyIncome: input.monthlyIncome ?? null,

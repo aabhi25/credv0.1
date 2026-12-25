@@ -221,7 +221,7 @@ function ResultCard({ result, staff, bureauLabel }: { result: CheckResult; staff
         </div>
       </div>
 
-      {result.status === "APPROVED" && (
+      {result.status === "APPROVED" && result.approvedLimit !== null && (
         <div className="rounded-xl bg-navy-900 px-4 py-4 text-center text-white">
           <p className="text-xs uppercase tracking-wide text-navy-200">Credit limit up to</p>
           <p className="mt-1 text-3xl font-semibold tracking-tight">{formatInr(result.approvedLimit)}</p>
